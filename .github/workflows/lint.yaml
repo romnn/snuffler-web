@@ -131,6 +131,9 @@ jobs:
       # rust-toolchain.toml pins the channel; rustup installs it on the first cargo call.
       - name: Fetch dependencies
         run: cargo fetch --locked
+      # The Qt lockfile installs the gitignored pyrocko checkout as an editable source.
+      - name: Fetch pyrocko
+        run: task fetch:pyrocko
       - name: Check dependency ages
         run: task cooldown:check -- --no-progress
 
