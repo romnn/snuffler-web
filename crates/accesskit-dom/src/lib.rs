@@ -202,14 +202,6 @@ pub fn action_from_name(name: &str) -> Option<Action> {
         .find_map(|(action, known)| (*known == name).then_some(*action))
 }
 
-/// The `tree-json` name of `action`, if it is one this crate publishes.
-#[must_use]
-pub fn action_name(action: Action) -> Option<&'static str> {
-    ACTION_NAMES
-        .iter()
-        .find_map(|(known, name)| (*known == action).then_some(*name))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,7 +216,6 @@ mod tests {
             } else {
                 assert_eq!(action_from_name(name), Some(*action));
             }
-            assert_eq!(action_name(*action), Some(*name));
         }
     }
 }

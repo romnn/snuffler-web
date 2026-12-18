@@ -30,12 +30,10 @@ pub fn build_image(view: &ViewData, track: &ViewTrack, span: &ViewSpan) -> Optio
     // its top row the highest frequency.
     let rows = rgba.chunks_exact_mut(time_bins.saturating_mul(4));
     for (row, frequency) in rows.zip((0..frequency_bins).rev()) {
-        let columns = data.chunks_exact(frequency_bins);
         let (pixels, _) = row.as_chunks_mut::<4>();
-        for (pixel, column) in pixels.iter_mut().zip(columns) {
-            if let Some(sample) = column.get(frequency) {
-                *pixel = sample.to_le_bytes();
-            }
+        let samples = data.iter().skip(frequency).step_by(frequency_bins);
+        for (pixel, sample) in pixels.iter_mut().zip(samples) {
+            *pixel = sample.to_le_bytes();
         }
     }
     Some(RasterImage {

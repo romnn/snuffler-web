@@ -51,19 +51,21 @@ pub struct ReloadSourceError {
 
 /// Independently failed sources from one otherwise usable reload batch.
 #[derive(Clone, Debug, thiserror::Error)]
-#[error("{}", join_failures(.failures))]
 pub struct ReloadError {
     /// Failures in open-source iteration order.
     pub failures: Vec<ReloadSourceError>,
 }
 
-/// Every failure's message, separated by semicolons.
-fn join_failures(failures: &[ReloadSourceError]) -> String {
-    failures
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ")
+impl std::fmt::Display for ReloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, failure) in self.failures.iter().enumerate() {
+            if index > 0 {
+                f.write_str("; ")?;
+            }
+            write!(f, "{failure}")?;
+        }
+        Ok(())
+    }
 }
 
 /// A failed bridge operation, whatever layer it failed at.
