@@ -23,6 +23,7 @@ gf = []
 [dependencies]
 ecolor = { workspace = true }
 snuffler-web-proto = { path = "../snuffler-web-proto" }
+strum = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

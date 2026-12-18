@@ -5,6 +5,7 @@ use snuffler_web_core::state::{
     ScalingBase, ScalingGroup, SortMode, Subsort, ViewMode, VisibleLength,
 };
 use snuffler_web_core::theme::WiggleTheme;
+use strum::IntoEnumIterator as _;
 
 use super::App;
 
@@ -313,7 +314,7 @@ impl App {
             let waterfall = self.session.state.view_mode == ViewMode::Waterfall;
             ui.label("Visible length");
             ui.add_enabled_ui(!waterfall, |ui| {
-                for length in VisibleLength::ALL {
+                for length in VisibleLength::iter() {
                     // A target sample count, not a time cap: picking one never moves the window.
                     // It feeds `min_deltat_allow` in the bridge, exactly as snuffler's radio group
                     // feeds `prepare_cutout2` — except for Adaptive, which is this frontend's own
@@ -435,22 +436,11 @@ impl App {
 
     fn scaling_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Scaling", |ui| {
-            for g in [
-                ScalingGroup::Individual,
-                ScalingGroup::Common,
-                ScalingGroup::PerStation,
-                ScalingGroup::PerStationLocation,
-                ScalingGroup::PerComponent,
-            ] {
+            for g in ScalingGroup::iter() {
                 ui.selectable_value(&mut self.session.state.scaling_group, g, g.label());
             }
             ui.separator();
-            for b in [
-                ScalingBase::MinMax,
-                ScalingBase::Robust,
-                ScalingBase::Mean2Std,
-                ScalingBase::Mean4Std,
-            ] {
+            for b in ScalingBase::iter() {
                 ui.selectable_value(&mut self.session.state.scaling_base, b, b.label());
             }
             ui.separator();
@@ -460,13 +450,7 @@ impl App {
 
     fn sorting_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Sorting", |ui| {
-            for mode in [
-                SortMode::Name,
-                SortMode::Distance,
-                SortMode::Azimuth,
-                SortMode::AzimuthBlocks,
-                SortMode::Backazimuth,
-            ] {
+            for mode in SortMode::iter() {
                 let response =
                     ui.selectable_value(&mut self.session.state.sort, mode, mode.label());
                 if mode.needs_coords() {
@@ -478,15 +462,7 @@ impl App {
             }
             ui.separator();
             ui.label("Subsort / grouping");
-            for subsort in [
-                Subsort::Nslc,
-                Subsort::Nscl,
-                Subsort::Sncl,
-                Subsort::Lnsc,
-                Subsort::Cnsl,
-                Subsort::NscGroupL,
-                Subsort::SncGroupL,
-            ] {
+            for subsort in Subsort::iter() {
                 ui.selectable_value(&mut self.session.state.subsort, subsort, subsort.label());
             }
         });

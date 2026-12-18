@@ -299,13 +299,9 @@ pub struct Bridge {
 
 /// Browser time in epoch seconds; 0.0 on the host, where nothing runs.
 fn now_s() -> f64 {
-    #[cfg(target_arch = "wasm32")]
-    {
-        js_sys::Date::now() / 1000.0
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        0.0
+    cfg_select! {
+        target_arch = "wasm32" => js_sys::Date::now() / 1000.0,
+        _ => 0.0,
     }
 }
 
@@ -395,19 +391,13 @@ impl Bridge {
         let disposition = match request {
             CancelRequest::Cancelled => CancelDisposition::Queued,
             // Running work: ask the worker to interrupt it
-            CancelRequest::Interrupt | CancelRequest::AlreadyCancelling => {
-                #[cfg(target_arch = "wasm32")]
-                {
-                    web::cancel_job(handle).unwrap_or_else(|error| {
-                        self.inner.borrow_mut().diagnostic = Some(error);
-                        CancelDisposition::Cancelling
-                    })
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
+            CancelRequest::Interrupt | CancelRequest::AlreadyCancelling => cfg_select! {
+                target_arch = "wasm32" => web::cancel_job(handle).unwrap_or_else(|error| {
+                    self.inner.borrow_mut().diagnostic = Some(error);
                     CancelDisposition::Cancelling
-                }
-            }
+                }),
+                _ => CancelDisposition::Cancelling,
+            },
             CancelRequest::TooLate => CancelDisposition::TooLate,
             CancelRequest::NotFound => CancelDisposition::NotFound,
             CancelRequest::NotCancellable => CancelDisposition::NotCancellable,
@@ -452,13 +442,9 @@ impl Bridge {
     /// Returns the booted Python runtime, or `None` until the worker reports it.
     #[must_use]
     pub fn runtime_info(&self) -> Option<RuntimeInfo> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            web::runtime_info()
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            None
+        cfg_select! {
+            target_arch = "wasm32" => web::runtime_info(),
+            _ => None,
         }
     }
 

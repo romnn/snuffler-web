@@ -149,6 +149,7 @@ mod tests {
     use std::task::{Context, Poll, Waker};
 
     use color_eyre::eyre::{self, bail, ensure};
+    use indoc::indoc;
     use prost::Message as _;
 
     use super::{CallError, TransportError};
@@ -239,10 +240,13 @@ mod tests {
 
     #[test]
     fn a_python_exception_arrives_with_its_traceback() -> eyre::Result<()> {
+        const TRACEBACK: &str = indoc! {"
+            Traceback (most recent call last):
+              ..."};
         let error = call_with_reply(envelope(bridge_result::Result::Error(crate::BridgeError {
             kind: "ValueError".to_owned(),
             message: "no traces in that window".to_owned(),
-            traceback: "Traceback (most recent call last):\n  ...".to_owned(),
+            traceback: TRACEBACK.to_owned(),
         })))?;
 
         let CallError::Remote(remote) = &error else {
@@ -254,7 +258,7 @@ mod tests {
         );
         // The traceback survives the trip alongside the formatted message.
         ensure!(
-            error.traceback() == Some("Traceback (most recent call last):\n  ..."),
+            error.traceback() == Some(TRACEBACK),
             "the traceback came through as {:?}",
             error.traceback()
         );

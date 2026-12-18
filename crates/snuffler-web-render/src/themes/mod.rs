@@ -156,6 +156,7 @@ mod tests {
     use ecolor::Color32;
     use snuffler_web_core::markers::MarkerPalette;
     use snuffler_web_core::theme::{StrokePolicy, Theme, WiggleTheme};
+    use strum::IntoEnumIterator as _;
 
     use crate::palette::{Palette, palette};
     use crate::test_color::{
@@ -169,7 +170,7 @@ mod tests {
             .flat_map(|wiggle| {
                 let polarities = wiggle
                     .pinned_polarity()
-                    .map_or(Theme::ALL.to_vec(), |one| vec![one]);
+                    .map_or_else(|| Theme::iter().collect(), |one| vec![one]);
                 polarities
                     .into_iter()
                     .map(move |theme| (wiggle, theme, palette(theme, wiggle)))
@@ -205,7 +206,7 @@ mod tests {
         // The dark canvas has no such coupling — its ink is light on a dark ground
         // and has the whole range to itself — so its blocks reach 2.6.
         for wiggle in WiggleTheme::all() {
-            for theme in Theme::ALL {
+            for theme in Theme::iter() {
                 let pal = palette(theme, wiggle);
                 let ink = contrast(pal.trace, pal.background);
                 assert!(ink >= 7.0, "{wiggle:?}/{theme:?}: ink is {ink:.2}");

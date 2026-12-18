@@ -3,10 +3,13 @@
 //!
 //! Each setting carries the string pyrocko expects on the wire (`as_str`) and its
 //! inverse (`from_wire`), which also restores a persisted choice.
+//! Each enum derives `EnumIter`, which walks its variants in declaration order: the menu order.
+
+use strum::{EnumIter, IntoEnumIterator as _};
 
 /// How per-track amplitude ranges are grouped across tracks (snuffler's "Scaling"
 /// grouping radio group, pile_viewer.py:933-946).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum ScalingGroup {
     /// Derives an independent range for every trace.
     Individual,
@@ -48,22 +51,14 @@ impl ScalingGroup {
     /// the persisted settings.
     #[must_use]
     pub fn from_wire(value: &str) -> Option<Self> {
-        [
-            ScalingGroup::Individual,
-            ScalingGroup::Common,
-            ScalingGroup::PerStation,
-            ScalingGroup::PerStationLocation,
-            ScalingGroup::PerComponent,
-        ]
-        .into_iter()
-        .find(|group| group.as_str() == value)
+        Self::iter().find(|group| group.as_str() == value)
     }
 }
 
 /// Statistic used to derive each track's amplitude range (snuffler's "Scaling based on
 /// ..." radio group, pile_viewer.py:958-968).
 /// Applied in the bridge over the raw samples (where they're available).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum ScalingBase {
     /// Uses the exact minimum and maximum.
     MinMax,
@@ -101,14 +96,7 @@ impl ScalingBase {
     /// the persisted settings.
     #[must_use]
     pub fn from_wire(value: &str) -> Option<Self> {
-        [
-            ScalingBase::MinMax,
-            ScalingBase::Robust,
-            ScalingBase::Mean2Std,
-            ScalingBase::Mean4Std,
-        ]
-        .into_iter()
-        .find(|base| base.as_str() == value)
+        Self::iter().find(|base| base.as_str() == value)
     }
 }
 
@@ -136,7 +124,7 @@ impl ViewMode {
 /// pile_viewer.py:986-1013).
 /// Distance/azimuth variants need station coordinates and an active event; without them
 /// the bridge falls back to name order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum SortMode {
     /// Lexicographic NSLC order.
     Name,
@@ -183,21 +171,13 @@ impl SortMode {
     /// an example bundle asking to be opened the way it makes sense in.
     #[must_use]
     pub fn from_wire(value: &str) -> Option<Self> {
-        [
-            SortMode::Name,
-            SortMode::Distance,
-            SortMode::Azimuth,
-            SortMode::AzimuthBlocks,
-            SortMode::Backazimuth,
-        ]
-        .into_iter()
-        .find(|mode| mode.as_str() == value)
+        Self::iter().find(|mode| mode.as_str() == value)
     }
 }
 
 /// Subsort of the NSLC key (snuffler's subsort radio group, pile_viewer.py:1020-1045).
 /// Drives both trace ordering and the "Color traces" coloring key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum Subsort {
     /// Network, station, location, then channel.
     Nslc,
@@ -254,17 +234,7 @@ impl Subsort {
     /// See [`SortMode::from_wire`].
     #[must_use]
     pub fn from_wire(value: &str) -> Option<Self> {
-        [
-            Subsort::Nslc,
-            Subsort::Nscl,
-            Subsort::Sncl,
-            Subsort::Lnsc,
-            Subsort::Cnsl,
-            Subsort::NscGroupL,
-            Subsort::SncGroupL,
-        ]
-        .into_iter()
-        .find(|subsort| subsort.as_str() == value)
+        Self::iter().find(|subsort| subsort.as_str() == value)
     }
 }
 
@@ -273,7 +243,7 @@ impl Subsort {
 /// Snuffler's `Normalize` is strictly linear (`pile_viewer_waterfall.py:28`) and
 /// has no such control, so `Lin` is the default — the sqrt and log compressions
 /// are this frontend's own additions and stay inert until asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum ColorScale {
     /// Linear scaling, snuffler's own.
     Lin,
@@ -302,12 +272,11 @@ impl ColorScale {
             ColorScale::Log => "Log",
         }
     }
-    /// Color scales in menu order.
-    pub const ALL: [ColorScale; 3] = [ColorScale::Lin, ColorScale::Sqrt, ColorScale::Log];
 }
 
-/// Waterfall colormaps, named as matplotlib names them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Waterfall colormaps, named as matplotlib names them: snuffler's own nine, in snuffler's own
+/// order (`ColorbarControl.AVAILABLE_CMAPS`, gui/util.py:651).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum Colormap {
     /// Perceptually uniform blue-green-yellow colors.
     Viridis,
@@ -345,19 +314,6 @@ impl Colormap {
             Colormap::YlGn => "YlGn",
         }
     }
-    /// Colormaps in menu order — snuffler's own nine, in snuffler's own order
-    /// (`ColorbarControl.AVAILABLE_CMAPS`, gui/util.py:651).
-    pub const ALL: [Colormap; 9] = [
-        Colormap::Viridis,
-        Colormap::Plasma,
-        Colormap::Magma,
-        Colormap::Binary,
-        Colormap::Reds,
-        Colormap::Copper,
-        Colormap::Seismic,
-        Colormap::RdBu,
-        Colormap::YlGn,
-    ];
 }
 
 /// Snuffler's "Visible length" (`pile_viewer.py:1047`): a target *sample count* per
@@ -366,7 +322,7 @@ impl Colormap {
 /// for the window, and `make_good_looking_time_range` uses it as the minimum width of a
 /// jump.
 /// Selecting an entry never moves the window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum VisibleLength {
     /// No budget: fetch every channel whatever its sampling rate and reduce what comes
     /// back to what the canvas can show.
@@ -457,16 +413,8 @@ impl VisibleLength {
     /// this frontend's own "Adaptive").
     #[must_use]
     pub fn from_wire(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|length| length.label() == value)
+        Self::iter().find(|length| length.label() == value)
     }
-    /// Durations in menu order.
-    pub const ALL: [VisibleLength; 5] = [
-        VisibleLength::Adaptive,
-        VisibleLength::Short,
-        VisibleLength::Medium,
-        VisibleLength::Long,
-        VisibleLength::ExtraLong,
-    ];
 }
 
 /// How the waterfall view maps spectral power to colour (snuffler's colorbar

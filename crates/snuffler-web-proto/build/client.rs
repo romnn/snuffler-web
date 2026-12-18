@@ -41,12 +41,15 @@ const BUFFERED_RESPONSE: &str = ".snuffler_web_proto.ViewMeta";
 pub fn response_variants(descriptors: &DescriptorPool) -> eyre::Result<HashMap<String, Ident>> {
     let envelope = descriptors
         .get_message_by_name(BRIDGE_RESULT)
-        .ok_or_eyre("BridgeResult descriptor is missing")?;
+        .ok_or_eyre("the BridgeResult descriptor is missing")?;
 
     let mut variants = HashMap::new();
     for field in envelope.fields() {
         let Kind::Message(response) = field.kind() else {
-            bail!("BridgeResult.{} does not carry a message", field.name());
+            bail!(
+                "field BridgeResult.{} does not carry a message",
+                field.name()
+            );
         };
 
         // prost names a oneof variant after its field in upper camel case.
@@ -56,7 +59,7 @@ pub fn response_variants(descriptors: &DescriptorPool) -> eyre::Result<HashMap<S
             .is_some()
         {
             bail!(
-                "BridgeResult carries {} more than once",
+                "the BridgeResult oneof carries {} more than once",
                 response.full_name()
             );
         }
@@ -191,7 +194,7 @@ fn render_method(
     let output_message = method.output_proto_type.trim_start_matches('.');
     let variant = response_variants.get(output_message).ok_or_else(|| {
         eyre!(
-            "BridgeService.{}: response {output_message} has no BridgeResult variant",
+            "rpc BridgeService.{}: response {output_message} has no BridgeResult variant",
             method.proto_name
         )
     })?;

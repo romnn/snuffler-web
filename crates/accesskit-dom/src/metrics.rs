@@ -1,10 +1,9 @@
 //! Cost accounting for the projection, compiled in by the `metrics` feature.
 //!
-//! Without the feature, [`Recorder`] is a zero-sized no-op with the same methods, so the call
-//! sites stay free of `cfg` and make no timing calls into JS.
+//! Without the feature, `metrics_disabled` stands in with a zero-sized [`Recorder`] of the same
+//! methods, so the call sites stay free of `cfg` and make no timing calls into JS.
 
 /// What the projection has cost so far.
-#[cfg(feature = "metrics")]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Stats {
     /// Tree updates projected.
@@ -21,18 +20,15 @@ pub struct Stats {
 ///
 /// A named type, so the no-op stand-in does not return a bare `()` that would trip
 /// `clippy::let_unit_value` at the call site.
-#[cfg(feature = "metrics")]
 #[derive(Clone, Copy)]
 pub(crate) struct PassStart(Option<f64>);
 
-#[cfg(feature = "metrics")]
 pub(crate) struct Recorder {
     /// Held rather than looked up per pass: `window.performance` is a JS crossing.
     clock: Option<web_sys::Performance>,
     stats: Stats,
 }
 
-#[cfg(feature = "metrics")]
 impl Recorder {
     pub fn new() -> Self {
         Self {
@@ -65,32 +61,4 @@ impl Recorder {
     pub fn stats(&self) -> Stats {
         self.stats
     }
-}
-
-#[cfg(not(feature = "metrics"))]
-#[derive(Clone, Copy)]
-pub(crate) struct PassStart;
-
-#[cfg(not(feature = "metrics"))]
-pub(crate) struct Recorder;
-
-#[cfg(not(feature = "metrics"))]
-#[expect(
-    clippy::unused_self,
-    reason = "no-op stand-ins mirror the metrics-enabled `Recorder` API exactly"
-)]
-impl Recorder {
-    pub fn new() -> Self {
-        Self
-    }
-
-    pub fn start_pass(&self) -> PassStart {
-        PassStart
-    }
-
-    pub fn end_pass(&mut self, _pass_start: PassStart) {}
-
-    pub fn record_description(&mut self) {}
-
-    pub fn record_placement(&mut self) {}
 }

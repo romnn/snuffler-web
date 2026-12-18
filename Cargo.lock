@@ -1709,6 +1709,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "indoc"
+version = "2.0.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76e7217d10630ccd0e2f599fb4093264334839c620648a103ac60b863438b05d"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3528,6 +3537,7 @@ dependencies = [
  "ecolor",
  "js-sys",
  "snuffler-web-proto",
+ "strum",
  "thiserror 2.0.18",
  "tracing",
  "wasm-bindgen",
@@ -3543,6 +3553,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui-a11y",
+ "indoc",
  "js-sys",
  "png",
  "rayon",
@@ -3565,6 +3576,7 @@ version = "0.0.4"
 dependencies = [
  "color-eyre",
  "heck",
+ "indoc",
  "prettyplease",
  "proc-macro2",
  "prost",
@@ -3613,6 +3625,7 @@ dependencies = [
  "resvg",
  "ryu",
  "snuffler-web-core",
+ "strum",
 ]
 
 [[package]]
@@ -3752,7 +3765,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.5",
  "windows-sys 0.61.2",

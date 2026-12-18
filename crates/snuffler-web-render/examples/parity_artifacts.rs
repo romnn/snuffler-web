@@ -98,7 +98,7 @@ fn state_from_params(params: &ViewParams) -> eyre::Result<AppState> {
     let subsort = Subsort::from_wire(&params.subsort)
         .ok_or_else(|| eyre::eyre!("unknown subsort {:?}", params.subsort))?;
     if params.mode != "wiggle" {
-        bail!("Tier 1 artifact renderer only supports wiggle views");
+        bail!("the tier 1 artifact renderer only supports wiggle views");
     }
 
     #[expect(

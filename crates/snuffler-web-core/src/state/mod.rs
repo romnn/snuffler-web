@@ -555,6 +555,8 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use strum::IntoEnumIterator as _;
+
     use crate::markers::Marker;
     use crate::theme::{Theme, WiggleTheme};
 
@@ -564,7 +566,7 @@ mod tests {
     fn fieldbook_defaults_to_filled_boxes_with_monochrome_traces_on_both_canvases() {
         let mut state = AppState::default();
         assert_eq!(state.wiggle_theme, WiggleTheme::Fieldbook);
-        for theme in Theme::ALL {
+        for theme in Theme::iter() {
             assert!(state.boxes_visible(theme));
             assert!(!state.color_traces(theme));
         }
@@ -572,7 +574,7 @@ mod tests {
         // Explicit drawing choices still override the theme defaults.
         state.show_boxes = Some(false);
         state.show_color_traces = Some(true);
-        for theme in Theme::ALL {
+        for theme in Theme::iter() {
             assert!(!state.boxes_visible(theme));
             assert!(state.color_traces(theme));
         }

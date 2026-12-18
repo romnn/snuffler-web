@@ -200,7 +200,7 @@ pub fn snuffler_a11y_stats() -> String {
         .with_borrow(|a11y| a11y.as_ref().map(egui_a11y::A11y::stats))
         .unwrap_or_default();
     format!(
-        "{{\"passes\":{},\"totalMs\":{:.3},\"described\":{},\"placed\":{}}}",
+        r#"{{"passes":{},"totalMs":{:.3},"described":{},"placed":{}}}"#,
         stats.passes, stats.total_ms, stats.descriptions_written, stats.placements_written
     )
 }

@@ -4,14 +4,14 @@ package snuffler_web_proto.fixture;
 
 import "snuffler_web_proto/activity.proto";
 
+service BridgeService {
+  rpc MissingActivity(Empty) returns (Empty);
+}
+
 message Empty {}
 
 message BridgeResult {
   oneof result {
     Empty empty = 1;
   }
-}
-
-service BridgeService {
-  rpc MissingActivity(Empty) returns (Empty);
 }

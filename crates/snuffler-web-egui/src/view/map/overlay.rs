@@ -5,6 +5,7 @@
 //! attribution the tile sources ask for.
 
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
+use indoc::formatdoc;
 
 use snuffler_web_core::bridge::MapData;
 use snuffler_web_render::map::{Camera, World};
@@ -330,8 +331,11 @@ pub fn events(
             } else {
                 &event.name
             };
-            let text = format!(
-                "{name}  M{:.1}\n{}\ndepth {:.1} km",
+            let text = formatdoc!(
+                "
+                {name}  M{:.1}
+                {}
+                depth {:.1} km",
                 event.magnitude,
                 event.time,
                 event.depth / 1000.0,

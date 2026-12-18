@@ -29,15 +29,24 @@ mod plan;
 
 #[cfg(target_arch = "wasm32")]
 mod adapter;
-#[cfg(target_arch = "wasm32")]
-mod metrics;
 #[cfg(all(target_arch = "wasm32", feature = "tree-json"))]
 mod tree_json;
 
 #[cfg(target_arch = "wasm32")]
 pub use adapter::Adapter;
-#[cfg(all(target_arch = "wasm32", feature = "metrics"))]
-pub use metrics::Stats;
+
+// The projection's cost accounting, or its no-op stand-in without the `metrics` feature.
+cfg_select! {
+    all(target_arch = "wasm32", feature = "metrics") => {
+        mod metrics;
+        pub use metrics::Stats;
+    }
+    target_arch = "wasm32" => {
+        mod metrics_disabled;
+        use metrics_disabled as metrics;
+    }
+    _ => {}
+}
 
 /// Placement policy for the projection.
 ///

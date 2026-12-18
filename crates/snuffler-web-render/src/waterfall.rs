@@ -11,10 +11,6 @@ use crate::draw::RasterImage;
 ///
 /// The frequency bins are a property of the track and the time bins of the span, so a
 /// channel that arrives in several pieces yields one image per piece.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "the data and destination bounds follow from the checked frequency-by-time bin dimensions"
-)]
 #[must_use]
 pub fn build_image(view: &ViewData, track: &ViewTrack, span: &ViewSpan) -> Option<RasterImage> {
     if track.frequency_bin_count == 0 || span.count == 0 {
@@ -30,15 +26,16 @@ pub fn build_image(view: &ViewData, track: &ViewTrack, span: &ViewSpan) -> Optio
         return None;
     }
     let mut rgba = vec![0_u8; time_bins.saturating_mul(frequency_bins).saturating_mul(4)];
-    for column in 0..time_bins {
-        for row in 0..frequency_bins {
-            let frequency = frequency_bins - 1 - row;
-            let pixel = data[column * frequency_bins + frequency].to_le_bytes();
-            let offset = (row * time_bins + column) * 4;
-            rgba[offset] = pixel[0];
-            rgba[offset + 1] = pixel[1];
-            rgba[offset + 2] = pixel[2];
-            rgba[offset + 3] = pixel[3];
+    // The samples run frequency-fastest, one column per time bin; the image runs time-fastest,
+    // its top row the highest frequency.
+    let rows = rgba.chunks_exact_mut(time_bins.saturating_mul(4));
+    for (row, frequency) in rows.zip((0..frequency_bins).rev()) {
+        let columns = data.chunks_exact(frequency_bins);
+        let (pixels, _) = row.as_chunks_mut::<4>();
+        for (pixel, column) in pixels.iter_mut().zip(columns) {
+            if let Some(sample) = column.get(frequency) {
+                *pixel = sample.to_le_bytes();
+            }
         }
     }
     Some(RasterImage {

@@ -50,25 +50,21 @@ pub struct ReloadSourceError {
 }
 
 /// Independently failed sources from one otherwise usable reload batch.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("{}", join_failures(.failures))]
 pub struct ReloadError {
     /// Failures in open-source iteration order.
     pub failures: Vec<ReloadSourceError>,
 }
 
-impl std::fmt::Display for ReloadError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (index, failure) in self.failures.iter().enumerate() {
-            if index > 0 {
-                f.write_str("; ")?;
-            }
-            write!(f, "{failure}")?;
-        }
-        Ok(())
-    }
+/// Every failure's message, separated by semicolons.
+fn join_failures(failures: &[ReloadSourceError]) -> String {
+    failures
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
-
-impl std::error::Error for ReloadError {}
 
 /// A failed bridge operation, whatever layer it failed at.
 #[derive(Clone, Debug, thiserror::Error)]
@@ -174,7 +170,7 @@ pub enum SeedlinkError {
     Frame(#[from] crate::seedlink::FrameError),
 
     /// The port box holds something that is not a TCP port.
-    #[error("SeedLink port {port:?} is not a number between 1 and 65535")]
+    #[error("the SeedLink port {port:?} is not a number between 1 and 65535")]
     Port {
         /// What the user typed.
         port: String,
@@ -233,7 +229,7 @@ pub enum SeedlinkError {
 
     /// A batch of records was not the one the stream expected next, so the stream
     /// stopped rather than ingest out of order.
-    #[error("SeedLink data arrived out of order: batch {received}, expected batch {expected}")]
+    #[error("the SeedLink data arrived out of order: batch {received}, expected batch {expected}")]
     OutOfOrder {
         /// The batch that arrived.
         received: u64,
@@ -243,7 +239,9 @@ pub enum SeedlinkError {
 
     /// Ingest fell behind and dropped buffered data, so the traces have a gap.
     /// The stream itself goes on.
-    #[error("SeedLink ingest fell behind and dropped {dropped_bytes} bytes; the traces have a gap")]
+    #[error(
+        "the SeedLink ingest fell behind and dropped {dropped_bytes} bytes; the traces have a gap"
+    )]
     Lagged {
         /// Bytes dropped from the mailbox in this episode.
         dropped_bytes: u64,

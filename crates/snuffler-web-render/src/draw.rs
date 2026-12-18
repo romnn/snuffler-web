@@ -129,13 +129,13 @@ impl DrawTarget for SvgTarget {
         }
         let CssColor { hex, opacity } = css_color(fill);
         let corner_radius = if rounding > 0.0 {
-            format!(" rx=\"{rounding:.1}\"")
+            format!(r#" rx="{rounding:.1}""#)
         } else {
             String::new()
         };
         let _ = write!(
             self.body,
-            "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\"{} fill=\"{}\" fill-opacity=\"{:.3}\"/>",
+            r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}"{} fill="{}" fill-opacity="{:.3}"/>"#,
             rect.min.x,
             rect.min.y,
             rect.width(),
@@ -150,7 +150,7 @@ impl DrawTarget for SvgTarget {
         let CssColor { hex, opacity } = css_color(color);
         let _ = write!(
             self.body,
-            "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{:.2}\"/>",
+            r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{}" stroke-opacity="{:.3}" stroke-width="{:.2}"/>"#,
             from.x, from.y, to.x, to.y, hex, opacity, width
         );
     }
@@ -160,11 +160,11 @@ impl DrawTarget for SvgTarget {
             return;
         }
         let CssColor { hex, opacity } = css_color(color);
-        let _ = write!(self.body, "<polyline points=\"");
+        let _ = write!(self.body, r#"<polyline points=""#);
         push_points(&mut self.body, &points);
         let _ = write!(
             self.body,
-            "\" fill=\"none\" stroke=\"{hex}\" stroke-opacity=\"{opacity:.3}\" stroke-width=\"{width:.2}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+            r#"" fill="none" stroke="{hex}" stroke-opacity="{opacity:.3}" stroke-width="{width:.2}" stroke-linejoin="round" stroke-linecap="round"/>"#
         );
     }
 
@@ -173,12 +173,9 @@ impl DrawTarget for SvgTarget {
             return;
         }
         let CssColor { hex, opacity } = css_color(fill);
-        let _ = write!(self.body, "<polygon points=\"");
+        let _ = write!(self.body, r#"<polygon points=""#);
         push_points(&mut self.body, &points);
-        let _ = write!(
-            self.body,
-            "\" fill=\"{hex}\" fill-opacity=\"{opacity:.3}\"/>"
-        );
+        let _ = write!(self.body, r#"" fill="{hex}" fill-opacity="{opacity:.3}"/>"#);
     }
 
     fn text(&mut self, pos: Pos2, align: Align2, text: &str, size: f32, color: Color32) {
@@ -209,7 +206,7 @@ impl DrawTarget for SvgTarget {
             // The rasterizer behind the parity artifacts is one, and its font database
             // must carry the bold face for this to resolve (see `parity_artifacts.rs`
             // and `view::raster`).
-            "<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" text-anchor=\"{}\" dominant-baseline=\"{}\">{}</text>",
+            r#"<text x="{:.2}" y="{:.2}" font-size="{:.2}" fill="{}" fill-opacity="{:.3}" text-anchor="{}" dominant-baseline="{}">{}</text>"#,
             pos.x,
             pos.y,
             size,
@@ -234,7 +231,7 @@ impl DrawTarget for SvgTarget {
         };
         let _ = write!(
             self.body,
-            "<image x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" preserveAspectRatio=\"none\" image-rendering=\"pixelated\" xlink:href=\"data:image/png;base64,{}\"/>",
+            r#"<image x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" preserveAspectRatio="none" image-rendering="pixelated" xlink:href="data:image/png;base64,{}"/>"#,
             rect.min.x,
             rect.min.y,
             rect.width(),
@@ -248,13 +245,13 @@ impl DrawTarget for SvgTarget {
         self.next_clip += 1;
         let _ = write!(
             self.defs,
-            "<clipPath id=\"c{id}\"><rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\"/></clipPath>",
+            r#"<clipPath id="c{id}"><rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}"/></clipPath>"#,
             rect.min.x,
             rect.min.y,
             rect.width().max(0.0),
             rect.height().max(0.0)
         );
-        let _ = write!(self.body, "<g clip-path=\"url(#c{id})\">");
+        let _ = write!(self.body, r#"<g clip-path="url(#c{id})">"#);
         self.open_clips += 1;
     }
 
@@ -378,8 +375,8 @@ mod tests {
         target.pop_clip();
 
         let svg = target.finish();
-        assert!(svg.contains("<clipPath id=\"c0\">"));
-        assert!(svg.contains("clip-path=\"url(#c0)\""));
+        assert!(svg.contains(r#"<clipPath id="c0">"#));
+        assert!(svg.contains(r#"clip-path="url(#c0)""#));
         assert!(svg.contains("P &lt; S &amp; surface"));
         assert!(svg.ends_with("</svg>"));
     }
@@ -395,6 +392,6 @@ mod tests {
         );
 
         let svg = target.finish();
-        assert!(svg.contains("points=\"1.23,-0.01 2.0,3.46\""));
+        assert!(svg.contains(r#"points="1.23,-0.01 2.0,3.46""#));
     }
 }

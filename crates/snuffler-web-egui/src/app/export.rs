@@ -290,10 +290,10 @@ impl App {
             self.start_png_export(ctx, job);
         }
         if std::mem::take(&mut self.png_request) {
-            #[cfg(feature = "threads")]
-            let rasterizing = self.pending_png_export.is_some();
-            #[cfg(not(feature = "threads"))]
-            let rasterizing = false;
+            let rasterizing = cfg_select! {
+                feature = "threads" => self.pending_png_export.is_some(),
+                _ => false,
+            };
             // One PNG export at a time: a second start while the first is
             // preparing or rasterizing would overwrite `pending_png_export` and leak the
             // displaced ledger job as permanently running.

@@ -237,7 +237,7 @@ const LOCAL_OPERATIONS: [LocalOperation; 8] = [
 pub fn operations(descriptors: &DescriptorPool) -> eyre::Result<Vec<OperationActivity>> {
     let service = descriptors
         .get_service_by_name(SERVICE)
-        .ok_or_eyre("BridgeService descriptor is missing")?;
+        .ok_or_eyre("the BridgeService descriptor is missing")?;
     let activity_option = descriptors
         .get_extension_by_name(ACTIVITY_OPTION)
         .ok_or_eyre("activity method-option descriptor is missing")?;
@@ -259,12 +259,12 @@ fn rpc_operation(
     let options = method.options();
     ensure!(
         options.has_extension(activity_option),
-        "BridgeService.{name}: missing required activity option"
+        "rpc BridgeService.{name}: missing required activity option"
     );
     let value = options.get_extension(activity_option);
     let message = value
         .as_message()
-        .ok_or_else(|| eyre!("BridgeService.{name}: activity option is not a message"))?;
+        .ok_or_else(|| eyre!("rpc BridgeService.{name}: activity option is not a message"))?;
     let activity = ActivityOption {
         method: name,
         message,
@@ -273,14 +273,14 @@ fn rpc_operation(
     let label = activity.string("label")?;
     ensure!(
         !label.is_empty(),
-        "BridgeService.{name}: activity label is empty"
+        "rpc BridgeService.{name}: activity label is empty"
     );
 
     let session_access = activity.enum_value("session_access", |value| Some(value.to_owned()))?;
     let policy = activity.enum_value("policy", Policy::from_proto)?;
     ensure!(
         !matches!(policy, Policy::LatestWins) || session_access == "SESSION_ACCESS_READ_ONLY",
-        "BridgeService.{name}: LATEST_WINS requires SESSION_ACCESS_READ_ONLY"
+        "rpc BridgeService.{name}: LATEST_WINS requires SESSION_ACCESS_READ_ONLY"
     );
 
     Ok(OperationActivity {
@@ -308,14 +308,14 @@ impl ActivityOption<'_> {
         self.message
             .get_field_by_name(field)
             .and_then(|value| value.as_str().map(str::to_owned))
-            .ok_or_else(|| eyre!("Activity.{field} is not a string"))
+            .ok_or_else(|| eyre!("field Activity.{field} is not a string"))
     }
 
     fn bool(&self, field: &str) -> eyre::Result<bool> {
         self.message
             .get_field_by_name(field)
             .and_then(|value| value.as_bool())
-            .ok_or_else(|| eyre!("Activity.{field} is not a bool"))
+            .ok_or_else(|| eyre!("field Activity.{field} is not a bool"))
     }
 
     /// Resolves an enum field to its value name and maps it with `parse`.
@@ -327,19 +327,19 @@ impl ActivityOption<'_> {
             .message
             .descriptor()
             .get_field_by_name(field)
-            .ok_or_else(|| eyre!("Activity.{field} descriptor is missing"))?;
+            .ok_or_else(|| eyre!("field Activity.{field} descriptor is missing"))?;
         let Kind::Enum(enum_type) = descriptor.kind() else {
-            bail!("Activity.{field} is not an enum");
+            bail!("field Activity.{field} is not an enum");
         };
 
         let number = self
             .message
             .get_field(&descriptor)
             .as_enum_number()
-            .ok_or_else(|| eyre!("Activity.{field} is not an enum value"))?;
+            .ok_or_else(|| eyre!("field Activity.{field} is not an enum value"))?;
         let value = enum_type.get_value(number).ok_or_else(|| {
             eyre!(
-                "BridgeService.{method}: activity {field} has unknown {} value {number}",
+                "rpc BridgeService.{method}: activity {field} has unknown {} value {number}",
                 enum_type.name()
             )
         })?;
@@ -347,10 +347,12 @@ impl ActivityOption<'_> {
         let value_name = value.name();
         ensure!(
             !value_name.ends_with("_UNSPECIFIED"),
-            "BridgeService.{method}: activity {field} is UNSPECIFIED"
+            "rpc BridgeService.{method}: activity {field} is UNSPECIFIED"
         );
         parse(value_name).ok_or_else(|| {
-            eyre!("BridgeService.{method}: activity {field} {value_name} is not valid for an rpc")
+            eyre!(
+                "rpc BridgeService.{method}: activity {field} {value_name} is not valid for an rpc"
+            )
         })
     }
 }

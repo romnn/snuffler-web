@@ -92,7 +92,7 @@ fn three_sensor_scale_annotations_have_distinct_horizontal_positions() {
                     .next()
                     .is_some_and(|text| text.ends_with(">-1"))
             })
-            .filter_map(|tag| tag.split("x=\"").nth(1)?.split('"').next())
+            .filter_map(|tag| tag.split(r#"x=""#).nth(1)?.split('"').next())
             .collect();
         assert_eq!(
             positions.len(),
@@ -626,7 +626,7 @@ fn wiggle_strokes(state: &AppState, view: &ViewData, pal: &Palette) -> Vec<Strin
         .finish()
         .split("<polyline ")
         .skip(1)
-        .filter_map(|tag| tag.split("stroke=\"").nth(1)?.split('"').next())
+        .filter_map(|tag| tag.split(r#"stroke=""#).nth(1)?.split('"').next())
         .map(str::to_owned)
         .collect()
 }
@@ -795,7 +795,7 @@ fn boundary_crossing_samples_are_emitted_for_the_clip_to_cut() {
     paint(&mut target, &state, &view, &colors, &layout, false, false);
     let svg = target.finish();
     let xs: Vec<f32> = svg
-        .split("<polyline points=\"")
+        .split(r#"<polyline points=""#)
         .skip(1)
         .flat_map(|rest| {
             rest.split('"')
