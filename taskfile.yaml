@@ -78,14 +78,7 @@ tasks:
       # allowed to.
       # Without COLORFGBG, ast-grep asks the terminal for its background color and stops listening
       # after 20 ms; a terminal that answers later leaves the raw reply in the shell's input.
-      # The ensure rules are off because the tests here assert with `eyre::ensure!` by choice,
-      # as AGENTS.md describes, and the repository has no googletest to move them to.
-      # prettier-ignore
-      - >
-        COLORFGBG="${COLORFGBG:-15;0}" ast-grep scan --custom-languages allow
-        --off=no-eyre-ensure-in-test-modules
-        --off=no-eyre-ensure-in-test-files
-        {{.CLI_ARGS}}
+      - COLORFGBG="${COLORFGBG:-15;0}" ast-grep scan --custom-languages allow {{.CLI_ARGS}}
 
   ast-grep:shared:check:
     desc: "check that .ast-grep/shared holds the rule packs mise.lock pins"

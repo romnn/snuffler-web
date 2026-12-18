@@ -666,7 +666,7 @@ mod web;
 mod tests {
     use std::sync::Arc;
 
-    use color_eyre::eyre::{self, OptionExt as _, ensure};
+    use color_eyre::eyre::{self, OptionExt as _};
 
     use super::proto::pb;
     use super::{
@@ -702,8 +702,8 @@ mod tests {
             .figures
             .get("beachball")
             .ok_or_eyre("missing replacement figure")?;
-        ensure!(replacement.generation > first);
-        ensure!(replacement.data.png == [2]);
+        assert!(replacement.generation > first);
+        assert_eq!(replacement.data.png, [2]);
         Ok(())
     }
 
@@ -727,14 +727,14 @@ mod tests {
         let changed = inner.finish_file_load(Vec::new(), 1)?;
         let unchanged = inner.finish_file_load(Vec::new(), 0)?;
 
-        ensure!(
+        assert!(
             matches!(
                 (changed, unchanged),
                 (Outcome::Succeeded, Outcome::Succeeded)
             ),
             "both polls succeed"
         );
-        ensure!(
+        assert!(
             matches!(
                 inner.diagnostic,
                 Some(BridgeError::Seedlink(SeedlinkError::Closed {
@@ -770,7 +770,7 @@ mod tests {
 
         inner.finish_file_load(Vec::new(), 1)?;
 
-        ensure!(inner.diagnostic.is_none(), "the old failure is resolved");
+        assert!(inner.diagnostic.is_none(), "the old failure is resolved");
         Ok(())
     }
 
@@ -808,7 +808,7 @@ mod tests {
 
         let example = inner.example_to_open(boot_example, listing(), BOOT_SLUG.to_owned())?;
 
-        ensure!(
+        assert!(
             example.is_some_and(|example| example.slug == BOOT_SLUG),
             "the boot example loads"
         );
@@ -825,9 +825,9 @@ mod tests {
         inner.begin_live_session(StreamId(1), LiveSessionEpoch(1), LIVE_FOLLOW_SECONDS);
         let example = inner.example_to_open(boot_example, listing(), BOOT_SLUG.to_owned())?;
 
-        ensure!(example.is_none(), "the live stream keeps the pile");
+        assert!(example.is_none(), "the live stream keeps the pile");
         // The listing still reaches the examples menu.
-        ensure!(
+        assert!(
             matches!(&inner.examples, Some(Ok(examples)) if examples.len() == 1),
             "the listing is kept"
         );
@@ -846,7 +846,7 @@ mod tests {
         inner.choose_source();
         let example = inner.example_to_open(boot_example, listing(), BOOT_SLUG.to_owned())?;
 
-        ensure!(example.is_none(), "the picked files keep the pile");
+        assert!(example.is_none(), "the picked files keep the pile");
         Ok(())
     }
 

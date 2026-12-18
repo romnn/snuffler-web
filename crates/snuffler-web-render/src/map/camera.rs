@@ -404,7 +404,7 @@ struct Framing {
 
 #[cfg(test)]
 mod tests {
-    use color_eyre::eyre::{self, bail, ensure};
+    use color_eyre::eyre::{self, bail};
     use emath::{Rect, pos2, vec2};
 
     use super::super::{GeoBounds, MAX_ZOOM, TILE_SIZE, World};
@@ -462,11 +462,11 @@ mod tests {
 
             let north_west = camera.screen_to_world(viewport, viewport.left_top());
             let south_east = camera.screen_to_world(viewport, viewport.right_bottom());
-            ensure!(
+            assert!(
                 north_west.x >= -1e-6 && north_west.y >= -1e-6,
                 "panning by {delta:?} exposed {north_west:?} off the north-west corner"
             );
-            ensure!(
+            assert!(
                 south_east.x <= 1.0 + 1e-6 && south_east.y <= 1.0 + 1e-6,
                 "panning by {delta:?} exposed {south_east:?} off the south-east corner"
             );
@@ -486,14 +486,14 @@ mod tests {
             // Mid-flight, not just at the end: the point must not drift and snap back.
             camera.advance(FRAME * 4.0, viewport);
             let midway = camera.world_to_screen(viewport, grabbed);
-            ensure!(
+            assert!(
                 midway.distance(cursor) < 0.5,
                 "{levels} levels in, the grabbed point had drifted to {midway:?} from {cursor:?}"
             );
 
             settle(&mut camera, viewport)?;
             let landed = camera.world_to_screen(viewport, grabbed);
-            ensure!(
+            assert!(
                 landed.distance(cursor) < 0.5,
                 "after {levels} levels the grabbed point ended at {landed:?}, not {cursor:?}"
             );
@@ -509,7 +509,7 @@ mod tests {
         camera.nudge_zoom(2.0, None, viewport);
         settle(&mut camera, viewport)?;
         let after = camera.center();
-        ensure!(
+        assert!(
             (after.x - before.x).abs() < 1e-9 && (after.y - before.y).abs() < 1e-9,
             "the centre drifted from {before:?} to {after:?}"
         );
@@ -522,7 +522,7 @@ mod tests {
         let mut camera = Camera::default();
         camera.nudge_zoom(99.0, None, viewport);
         settle(&mut camera, viewport)?;
-        ensure!(
+        assert!(
             (camera.zoom() - MAX_ZOOM).abs() < 1e-9,
             "zooming in ran past the deepest level to {}",
             camera.zoom()
@@ -531,7 +531,7 @@ mod tests {
         camera.nudge_zoom(-99.0, None, viewport);
         settle(&mut camera, viewport)?;
         let floor = Camera::min_zoom(viewport.size());
-        ensure!(
+        assert!(
             (camera.zoom() - floor).abs() < 1e-9,
             "zooming out ran past {floor} to {}, where the world would wrap",
             camera.zoom()
@@ -555,12 +555,12 @@ mod tests {
             else {
                 bail!("the grid at zoom {zoom} held no tiles at all")
             };
-            ensure!(
+            assert!(
                 covered.contains_rect(viewport),
                 "at zoom {zoom} the grid covered {covered:?}, leaving {viewport:?} exposed"
             );
             let count = 1u32 << grid.zoom;
-            ensure!(
+            assert!(
                 *grid.x.end() < count && *grid.y.end() < count,
                 "the grid reached tile {:?},{:?}, outside a world {count} tiles wide",
                 grid.x.end(),
@@ -578,7 +578,7 @@ mod tests {
         let Some((x, y)) = grid.tiles().min_by_key(|&(x, y)| grid.priority_of(x, y)) else {
             bail!("the grid held no tiles at all")
         };
-        ensure!(
+        assert!(
             grid.rect_of(x, y).contains(viewport.center()),
             "the first tile fetched should be the one under the middle of the view"
         );
@@ -687,7 +687,7 @@ mod tests {
                 camera.fit(bounds, viewport);
                 settle(&mut camera, viewport)?;
 
-                ensure!(
+                assert!(
                     same_view(once, camera, viewport),
                     "fitting {network} from {from}: one press landed at \
                      {:?} / zoom {:.3}, a second press moved it to {:?} / zoom {:.3} — \
@@ -718,11 +718,11 @@ mod tests {
 
                 let mut cut = start;
                 cut.cut_to_fit(bounds, viewport);
-                ensure!(
+                assert!(
                     !cut.advance(FRAME, viewport),
                     "cutting to {network} from {from} left the camera still moving"
                 );
-                ensure!(
+                assert!(
                     same_view(eased, cut, viewport),
                     "fitting {network} from {from}: easing landed at {:?} / zoom {:.3} \
                      but cutting landed at {:?} / zoom {:.3}",
@@ -747,16 +747,16 @@ mod tests {
             settle(&mut camera, viewport)?;
 
             let at = camera.world_to_screen(viewport, target);
-            ensure!(
+            assert!(
                 at.distance(viewport.center()) < 0.5,
                 "focusing from {from} left the target at {at:?}, not in the middle"
             );
-            ensure!(
+            assert!(
                 camera.zoom() >= before - 1e-9,
                 "focusing from {from} zoomed out, {before:.3} -> {:.3}",
                 camera.zoom()
             );
-            ensure!(
+            assert!(
                 camera.zoom() >= 8.0 - 1e-9,
                 "focusing from {from} stopped at zoom {:.3}, too far out to read a city",
                 camera.zoom()
@@ -784,7 +784,7 @@ mod tests {
                 let moving = camera.advance(FRAME, viewport);
                 let offset = camera.world_to_screen(viewport, target) - viewport.center();
 
-                ensure!(
+                assert!(
                     offset.length() <= previous + 0.5,
                     "focusing from {from}: on frame {frame} the target moved further from \
                      the middle, {previous:.1} -> {:.1} points — it is swinging out, not \
@@ -795,7 +795,7 @@ mod tests {
                 if offset.length() > 1.0 && opening.length() > 1.0 {
                     let cross = opening.normalized().x * offset.normalized().y
                         - opening.normalized().y * offset.normalized().x;
-                    ensure!(
+                    assert!(
                         cross.abs() < 1e-3,
                         "focusing from {from}: on frame {frame} the target left its line, \
                          {opening:?} -> {offset:?}"
@@ -822,7 +822,7 @@ mod tests {
 
                 for &(lat, lon) in points {
                     let at = camera.world_to_screen(viewport, World::from_lat_lon(lat, lon));
-                    ensure!(
+                    assert!(
                         viewport.contains(at),
                         "fitting {network} from {from}: {lat},{lon} landed at {at:?}, \
                          outside {viewport:?}"
@@ -846,7 +846,7 @@ mod tests {
                 camera.fit(bounds, viewport);
                 for frame in 0..GIVE_UP_AFTER {
                     let moving = camera.advance(FRAME, viewport);
-                    ensure!(
+                    assert!(
                         inside_the_world(camera, viewport),
                         "fitting {network} from {from}: frame {frame} showed past the \
                          world edge, at {:?} / zoom {:.3}",
@@ -884,7 +884,7 @@ mod tests {
 
         for (lat, lon) in stations {
             let at = camera.world_to_screen(viewport, World::from_lat_lon(lat, lon));
-            ensure!(
+            assert!(
                 viewport.contains(at),
                 "{lat},{lon} landed at {at:?}, outside {viewport:?}"
             );
@@ -901,13 +901,13 @@ mod tests {
         let mut camera = Camera::default();
         camera.fit(bounds, viewport);
         settle(&mut camera, viewport)?;
-        ensure!(
+        assert!(
             camera.zoom() <= FIT_MAX_ZOOM + 1e-9,
             "a zero-extent fit ran to zoom {}",
             camera.zoom()
         );
         let at = camera.world_to_screen(viewport, World::from_lat_lon(27.83, 140.49));
-        ensure!(
+        assert!(
             at.distance(viewport.center()) < 0.5,
             "the fitted point landed at {at:?}, not in the middle"
         );

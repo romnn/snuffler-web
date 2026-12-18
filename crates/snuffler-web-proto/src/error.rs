@@ -148,7 +148,7 @@ mod tests {
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
 
-    use color_eyre::eyre::{self, bail, ensure};
+    use color_eyre::eyre::{self, bail};
     use indoc::indoc;
     use prost::Message as _;
 
@@ -252,13 +252,15 @@ mod tests {
         let CallError::Remote(remote) = &error else {
             bail!("a BridgeError envelope should be a remote failure, got {error:?}")
         };
-        ensure!(
-            remote.to_string() == "ValueError: no traces in that window",
+        assert_eq!(
+            remote.to_string(),
+            "ValueError: no traces in that window",
             "the exception reads as {remote:?}"
         );
         // The traceback survives the trip alongside the formatted message.
-        ensure!(
-            error.traceback() == Some(TRACEBACK),
+        assert_eq!(
+            error.traceback(),
+            Some(TRACEBACK),
             "the traceback came through as {:?}",
             error.traceback()
         );
@@ -272,12 +274,13 @@ mod tests {
             message: String::new(),
             traceback: String::new(),
         })))?;
-        ensure!(
-            error.to_string() == "KeyboardInterrupt",
+        assert_eq!(
+            error.to_string(),
+            "KeyboardInterrupt",
             "a message-less exception reads as {error:?}"
         );
         // An empty traceback is no traceback, not an empty details pane.
-        ensure!(
+        assert!(
             error.traceback().is_none(),
             "an empty traceback should not be offered as one"
         );
@@ -290,10 +293,7 @@ mod tests {
         let CallError::Empty { method } = error else {
             bail!("an envelope with no oneof set should be Empty, got {error:?}")
         };
-        ensure!(
-            method == MAP_DATA,
-            "the failure names {method}, not the rpc"
-        );
+        assert_eq!(method, MAP_DATA, "the failure names {method}, not the rpc");
         Ok(())
     }
 
@@ -307,10 +307,7 @@ mod tests {
         let CallError::UnexpectedPayload { method } = error else {
             bail!("the wrong payload should be UnexpectedPayload, got {error:?}")
         };
-        ensure!(
-            method == MAP_DATA,
-            "the failure names {method}, not the rpc"
-        );
+        assert_eq!(method, MAP_DATA, "the failure names {method}, not the rpc");
         Ok(())
     }
 
@@ -320,13 +317,10 @@ mod tests {
         let CallError::Decode { method, .. } = &error else {
             bail!("undecodable bytes should be a Decode failure, got {error:?}")
         };
-        ensure!(
-            *method == MAP_DATA,
-            "the failure names {method}, not the rpc"
-        );
-        ensure!(
-            error.to_string()
-                == format!("{MAP_DATA}: the response was not a decodable BridgeResult"),
+        assert_eq!(*method, MAP_DATA, "the failure names {method}, not the rpc");
+        assert_eq!(
+            error.to_string(),
+            format!("{MAP_DATA}: the response was not a decodable BridgeResult"),
             "unexpected wording: {error}"
         );
         Ok(())
@@ -342,12 +336,13 @@ mod tests {
         let CallError::Transport(transport) = &error else {
             bail!("a rejected transport should be Transport, got {error:?}")
         };
-        ensure!(
-            transport.to_string() == format!("{MAP_DATA}: the worker is gone"),
+        assert_eq!(
+            transport.to_string(),
+            format!("{MAP_DATA}: the worker is gone"),
             "unexpected wording: {transport}"
         );
         // Nothing to blame pyrocko for — this call never reached it.
-        ensure!(
+        assert!(
             error.traceback().is_none(),
             "a transport failure has no pyrocko traceback to offer"
         );

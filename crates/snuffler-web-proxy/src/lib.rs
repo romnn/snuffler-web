@@ -391,10 +391,9 @@ mod tests {
                 let mut stream = BufReader::new(stream);
                 loop {
                     let mut line = String::new();
-                    eyre::ensure!(
-                        stream.read_line(&mut line).await? > 0,
-                        "request ended early"
-                    );
+                    let 1.. = stream.read_line(&mut line).await? else {
+                        eyre::bail!("request ended early");
+                    };
                     if line == "\r\n" {
                         break;
                     }
