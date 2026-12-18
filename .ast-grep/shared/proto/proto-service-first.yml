@@ -1,0 +1,15 @@
+id: proto-service-first
+language: proto
+severity: error
+message: "Declare the gRPC service before any message, enum, or extension."
+note: >-
+  A reader opens a proto file to learn what the service does, so its RPCs come right after the
+  imports and options, followed by the messages they use.
+rule:
+  kind: service
+  follows:
+    stopBy: end
+    any:
+      - kind: message
+      - kind: enum
+      - kind: extend

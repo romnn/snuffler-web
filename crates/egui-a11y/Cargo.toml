@@ -1,8 +1,10 @@
 [package]
 name = "egui-a11y"
 version.workspace = true
-authors = ["Roman Dahm <contact@romnn.com>"]
 edition.workspace = true
+authors.workspace = true
+readme.workspace = true
+repository.workspace = true
 description = "Web accessibility for egui: wires an egui app to the accesskit-dom projection"
 # Independent of eframe: the app wires the runner's per-pass AccessKit update hook itself.
 # Unpublished until the crate name and license are settled.

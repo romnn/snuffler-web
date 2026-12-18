@@ -2,6 +2,9 @@
 name = "snuffler-web-proto"
 version.workspace = true
 edition.workspace = true
+authors.workspace = true
+readme.workspace = true
+repository.workspace = true
 publish = false
 build = "build/main.rs"
 

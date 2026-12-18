@@ -15,7 +15,7 @@ resolver = "3"
 [workspace.metadata.cargo-fc]
 install_missing_targets = true
 dedupe = true
-aggregate_targets = true
+aggregate_targets = false
 targets = [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-gnu",
@@ -32,6 +32,9 @@ maximal_features = true
 [workspace.package]
 version = "0.0.4"
 edition = "2024"
+authors = ["Roman Dahm <contact@romnn.com>"]
+readme = "README.md"
+repository = "https://github.com/romnn/snuffler-web"
 
 [profile.release]
 # rustc optimizes for speed, because the canvas renderer runs every frame; the

@@ -38,6 +38,7 @@ tasks:
     aliases: [fix]
     cmds:
       - cargo fixit {{.HOST_CRATES}} --all-features --lib --tests {{.CLI_ARGS}}
+      - task: lint:ast
 
   # Only the egui-a11y bridge may know egui; accesskit-dom is toolkit-agnostic.
   # `--target all` also resolves wasm32-only dependencies, which a host-only
@@ -106,9 +107,17 @@ tasks:
       - cargo audit {{.CLI_ARGS}}
 
   clean:
-    desc: "clean cargo workspace"
+    desc: "remove all build output: the cargo workspace, the web build and the chart packages"
+    dir: "{{.ROOT_DIR}}"
     cmds:
-      - cargo clean {{.CLI_ARGS}}
+      # It cleans more than cargo's output, so an argument meant for cargo, such as `-p` or
+      # `--dry-run`, would widen or fake what the rest loses.
+      - >-
+        test -z {{shellQuote .CLI_ARGS}} || { echo "clean takes no arguments: run \`cargo clean
+        …\` for less, or \`task --dry clean\` to preview" >&2; exit 1; }
+      - cargo clean
+      # Trunk's site, the bundled bridge glue, the generated protobuf modules and the chart packages.
+      - rm -rf dist web/gen web/proto dist-charts
 
   docs:
     desc: "open documentation preview"

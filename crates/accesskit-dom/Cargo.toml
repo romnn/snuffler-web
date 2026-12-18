@@ -1,8 +1,10 @@
 [package]
 name = "accesskit-dom"
 version.workspace = true
-authors = ["Roman Dahm <contact@romnn.com>"]
 edition.workspace = true
+authors.workspace = true
+readme.workspace = true
+repository.workspace = true
 description = "Project an AccessKit tree into live DOM elements: a web adapter for AccessKit"
 # Free of egui/eframe (enforced by `task lint:boundaries`), so any AccessKit producer can
 # drive it.

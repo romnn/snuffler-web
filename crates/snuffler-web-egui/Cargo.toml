@@ -1,8 +1,10 @@
 [package]
 name = "snuffler-web-egui"
 version.workspace = true
-authors = ["Roman Dahm <contact@romnn.com>"]
 edition.workspace = true
+authors.workspace = true
+readme.workspace = true
+repository.workspace = true
 publish = false
 
 [[bin]]

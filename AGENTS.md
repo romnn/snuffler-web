@@ -123,3 +123,19 @@
   `#![expect(clippy::unwrap_used, …)]` to get around them is a hole in the very
   policy the lints exist to enforce — the fix is an error that says what was
   missing, not a suppression.
+
+## Decisions
+
+- **Read `adr/` before changing an area it governs.** Each architecture decision record there says
+  what was decided and why. A change that alters a recorded decision writes a new ADR that
+  supersedes it, rather than editing the old one.
+
+## Releases
+
+- **A user-facing change adds a bullet under `## Unreleased` in `CHANGELOG.md`** in the same pull
+  request: a feature, a fix users can notice, or a change in behavior. Lead a breaking change with
+  `**Breaking:**`. CI, tooling, tests, refactors and dependency bumps get no entry.
+- **Users see the web app, the container images and the Helm charts.** A patch release keeps the
+  app's `?example=` links, the images' ports and environment, the proxy's flags, and the charts'
+  values working. None of the crates is published, so their APIs promise nothing outside this
+  repository.

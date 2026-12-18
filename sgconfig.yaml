@@ -1,0 +1,12 @@
+ruleDirs:
+  - .ast-grep/shared
+customLanguages:
+  proto:
+    libraryPath:
+      x86_64-unknown-linux-gnu: .ast-grep/shared/proto/grammar/x86_64-unknown-linux-gnu.so
+      aarch64-unknown-linux-gnu: .ast-grep/shared/proto/grammar/aarch64-unknown-linux-gnu.so
+      x86_64-apple-darwin: .ast-grep/shared/proto/grammar/x86_64-apple-darwin.dylib
+      aarch64-apple-darwin: .ast-grep/shared/proto/grammar/aarch64-apple-darwin.dylib
+      x86_64-pc-windows-msvc: .ast-grep/shared/proto/grammar/x86_64-pc-windows-msvc.dll
+    extensions: [proto]
+    expandoChar: _
