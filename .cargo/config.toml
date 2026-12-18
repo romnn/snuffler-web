@@ -56,3 +56,6 @@ fixit = "clippy --fix --allow-dirty --allow-staged --no-deps"
 # It needs nightly, which rust-toolchain.toml already pins.
 unused = "shear --deny-warnings"
 unused-deep = "fc --maximal-features udeps --all-targets"
+
+[registries.crates-io]
+min-publish-age = "2 weeks"
