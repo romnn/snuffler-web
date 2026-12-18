@@ -990,8 +990,9 @@ def test_seisbench_streams_each_batch_through_inference(
     monkeypatch.setattr(
         seisbench,
         "_apply_view_filter",
-        lambda trace, highpass, lowpass, tcut: filter_calls.append((highpass, lowpass, tcut))
-        or trace,
+        lambda trace, highpass, lowpass, tcut: (
+            filter_calls.append((highpass, lowpass, tcut)) or trace
+        ),
     )
 
     # A stand-in inference module: no ONNX runtime, but the same surface the
