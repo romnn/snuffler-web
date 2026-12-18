@@ -124,7 +124,8 @@ jobs:
           install: false
           cache: true
           env: false
-      - run: mise install task github:romnn/cooldown
+      # cooldown checks the uv and bun lockfiles with those tools.
+      - run: mise install task github:romnn/cooldown uv bun
       # cooldown reads the graph with `cargo metadata --locked --offline`, which needs the
       # registry index and crates a fresh runner lacks.
       # rust-toolchain.toml pins the channel; rustup installs it on the first cargo call.
