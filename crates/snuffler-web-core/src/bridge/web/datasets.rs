@@ -1,5 +1,5 @@
-//! Operations that replace or extend the pile: examples, bundles, dropped files,
-//! URLs and FDSN downloads.
+//! Operations that replace or extend the pile: examples, bundles, URLs and FDSN
+//! downloads.
 
 use super::*;
 
@@ -43,70 +43,6 @@ impl Bridge {
                 state.snuffling = None;
                 state.clear_event_state();
                 state.replace_scene(scene);
-                Ok(())
-            },
-        )
-    }
-
-    /// Appends a file dropped on the frontend to the pile, once `read` has its bytes.
-    ///
-    /// The browser hands out a dropped file's bytes only asynchronously.
-    /// Dropping counts as picking the pile's source before the read finishes, as for
-    /// [`Self::open_files`].
-    pub fn load_dropped_file(
-        &self,
-        name: String,
-        format: String,
-        read: impl Future<Output = Result<Vec<u8>, String>> + 'static,
-    ) -> Submission {
-        self.inner.borrow_mut().choose_source();
-        let bridge = self.clone();
-        submit_local_future(
-            self.inner.clone(),
-            self.repaint.clone(),
-            Operation::ReadDroppedFile,
-            Some(name.clone()),
-            async move {
-                let data = read
-                    .await
-                    .map_err(|error| BridgeError::browser("reading a dropped file", error))?;
-                let _submission = bridge.load_file(name, data, format);
-                Ok(())
-            },
-        )
-    }
-
-    /// Appends waveform bytes to the pile.
-    ///
-    /// Snuffler's `open_waveforms` appends too (`pile_viewer.py:1651`); the boot
-    /// example is dropped first by the bridge's example-pile rule.
-    fn load_file(&self, name: String, data: Vec<u8>, format: String) -> Submission {
-        // A dropped file may be a whole dataset.
-        // Deciding on the bytes rather than the extension means a bundle behaves the same
-        // however it arrives: dropped, picked, or fetched from the Examples menu.
-        if data.starts_with(ZIP_MAGIC) {
-            return self.load_bundle_bytes(name, data);
-        }
-        let inner = self.inner.clone();
-        let detail = Some(name.clone());
-        submit_job(
-            self.inner.clone(),
-            self.repaint.clone(),
-            Operation::LoadBytes,
-            detail,
-            Vec::new(),
-            async move {
-                let result = client()
-                    .load_bytes(pb::LoadBytesRequest {
-                        name,
-                        format,
-                        append: true,
-                        content: data,
-                        source_id: String::new(),
-                        replace_source: false,
-                    })
-                    .await?;
-                inner.borrow_mut().install_waveform_result(result);
                 Ok(())
             },
         )
@@ -261,17 +197,6 @@ impl Bridge {
 
     /// The same load for an archive that is already in hand (dropped on the
     /// window, or picked from disk) rather than fetched.
-    fn load_bundle_bytes(&self, name: String, data: Vec<u8>) -> Submission {
-        let request = pb::LoadBundleRequest {
-            url: String::new(),
-            sha256: String::new(),
-            content: data,
-            name: name.clone(),
-            marker_budget: Some(standard_marker_budget()),
-        };
-        self.submit_bundle_load(request, name)
-    }
-
     fn submit_bundle_load(&self, request: pb::LoadBundleRequest, label: String) -> Submission {
         retire_live_session(&self.inner);
         let inner = self.inner.clone();
