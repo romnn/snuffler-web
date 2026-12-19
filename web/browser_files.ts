@@ -22,8 +22,8 @@ declare global {
   }
 }
 
-// One page of a load holds at most this many bytes and files, and no single file
-// may exceed the byte bound.
+// One page of a load holds at most this many files, and at most this many bytes
+// unless a single file is larger, which then has a page to itself.
 const FILE_PAGE_MAX_BYTES = 32 * 1024 * 1024;
 const FILE_PAGE_MAX_FILES = 64;
 
@@ -168,12 +168,6 @@ async function readNextFileLoadPage(loadId: string): Promise<Uint8Array> {
         source.previousMtime != null &&
         file.lastModified === source.previousMtime
       ) {
-        continue;
-      }
-
-      // Too big for any page
-      if (file.size > FILE_PAGE_MAX_BYTES) {
-        failures.push(readFailure(source.sourceId, file.name, oversizedFileDetail(file)));
         continue;
       }
 
@@ -373,7 +367,7 @@ export async function loadEvents() {
 }
 
 // The auxiliary imports arrive as one aggregate rpc, so they carry the paged
-// loader's byte bounds, per file and in total.
+// loader's byte bound, per file and in total.
 // Otherwise an oversized selection would still aggregate unbounded buffers on the
 // main thread.
 // Over-budget files become typed failures, and the Rust consumer is
