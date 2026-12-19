@@ -35,10 +35,16 @@ pub fn panel(
     );
     ui.horizontal(|ui| {
         let caption = ui.add_sized([160.0, 0.0], egui::Label::new("Variant").halign(Align::Max));
-        ui.selectable_value(&mut config.centered_variant, true, "centered")
-            .labelled_by(caption.id);
-        ui.selectable_value(&mut config.centered_variant, false, "right")
-            .labelled_by(caption.id);
+        // The caption names the group, so each option keeps its own name.
+        ui.scope_builder(
+            egui::UiBuilder::new().accessibility_role(egui::Role::RadioGroup),
+            |ui| {
+                ui.selectable_value(&mut config.centered_variant, true, "centered");
+                ui.selectable_value(&mut config.centered_variant, false, "right");
+            },
+        )
+        .response
+        .labelled_by(caption.id);
     });
     ui.horizontal(|ui| {
         let caption = ui.add_sized(

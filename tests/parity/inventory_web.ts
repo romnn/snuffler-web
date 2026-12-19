@@ -50,7 +50,8 @@ interface OverlayNode {
   valuenow: number | null;
   focusable: boolean;
   dialog: string | null;
-  label: string;
+  // The radio group the node sits in, by id.
+  group: string | null;
 }
 
 interface MenuEntry {
@@ -152,10 +153,7 @@ function readOverlay(): OverlayNode[] {
       valuenow: numberAttribute(element, "aria-valuenow"),
       focusable: element.getAttribute("tabindex") === "0",
       dialog: element.closest('[role="dialog"]')?.getAttribute("aria-label") ?? null,
-      label:
-        document
-          .getElementById(element.getAttribute("aria-labelledby") ?? "")
-          ?.textContent?.trim() ?? "",
+      group: element.parentElement?.closest('[role="radiogroup"]')?.getAttribute("data-ak") ?? null,
     }))
     .filter((node) => node.name.length > 0);
 }
@@ -293,19 +291,14 @@ function controlsFrom(nodes: OverlayNode[]): Record<string, unknown>[] {
   const controls: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (const node of nodes) {
-    if (node.role === "button" && node.label) {
-      const choices = nodes.filter(
-        (other) => other.role === "button" && other.label === node.label
-      );
-      if (choices.length > 1 && !seen.has(node.label)) {
-        seen.add(node.label);
-        controls.push({
-          name: node.label,
-          role: "choice",
-          choices: choices.map((choice) => choice.name),
-        });
-      }
-      if (choices.length > 1) continue;
+    if (node.role === "radiogroup") {
+      seen.add(node.name);
+      controls.push({
+        name: node.name,
+        role: "choice",
+        choices: nodes.filter((other) => other.group === node.id).map((choice) => choice.name),
+      });
+      continue;
     }
     const traceDisplayShortcut = node.role === "button" && node.name.startsWith("Trace display: ");
     if ((!interactiveRoles.has(node.role) && !traceDisplayShortcut) || seen.has(node.name))
