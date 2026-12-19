@@ -102,12 +102,10 @@ pub(super) fn picked_file_texts(
         .collect()
 }
 
-/// Tells `bridge.js` which version of a file handle is now loaded, so the watched-file
-/// poll only rereads it once it changes again.
+/// Tells `bridge.js` which version of a file is now loaded, so the watched-file poll
+/// only rereads a file handle once it changes again, and a bundle forgets the files it
+/// replaced even when it has no handle of its own.
 fn acknowledge_source(file: &pb::BrowserFile) {
-    if file.source_id.is_empty() {
-        return;
-    }
     js_acknowledge_sources(
         BrowserSourceAckList {
             sources: vec![BrowserSourceAck {
