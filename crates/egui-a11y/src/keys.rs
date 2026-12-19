@@ -24,11 +24,13 @@ pub fn translate(event: &KeyEvent, pressed: bool, out: &mut Vec<egui::Event>) ->
     let modifiers = egui_modifiers(event);
     let mut wanted = false;
 
-    if let Some(key) = egui::Key::from_name(&event.key) {
+    // As in eframe's own web input, the physical key stands in when the logical one has no
+    // egui name, so modifier keys and non-Latin layouts still press a key.
+    let physical_key = egui::Key::from_name(&event.code);
+    if let Some(key) = egui::Key::from_name(&event.key).or(physical_key) {
         out.push(egui::Event::Key {
             key,
-            // eframe does not resolve physical keys on web either.
-            physical_key: None,
+            physical_key,
             pressed,
             repeat: event.repeat,
             modifiers,
@@ -58,6 +60,7 @@ mod tests {
     fn key(name: &str) -> KeyEvent {
         KeyEvent {
             key: name.to_owned(),
+            code: String::new(),
             repeat: false,
             alt: false,
             ctrl: false,
@@ -119,6 +122,25 @@ mod tests {
             Some(egui::Event::Key { pressed: false, .. })
         ));
         assert_eq!(out.len(), 1);
+    }
+
+    /// On a non-Latin layout the physical key stands in, so shortcuts like Ctrl+A still work.
+    #[test]
+    fn unnamed_keys_press_their_physical_key() {
+        let mut out = Vec::new();
+        let mut chord = key("ф");
+        chord.code = "KeyA".to_owned();
+        chord.ctrl = true;
+        assert!(translate(&chord, true, &mut out));
+        assert!(matches!(
+            out.as_slice(),
+            [egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: Some(egui::Key::A),
+                pressed: true,
+                ..
+            }]
+        ));
     }
 
     /// A key egui has no name for (a printable non-ASCII character) still types.

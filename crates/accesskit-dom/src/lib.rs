@@ -120,6 +120,9 @@ pub struct KeyEvent {
     /// The DOM `KeyboardEvent.key` value: the produced character for printable keys, a name
     /// like `"Enter"` or `"ArrowUp"` otherwise.
     pub key: String,
+    /// The DOM `KeyboardEvent.code` value: the physical key, like `"KeyA"` whatever the
+    /// layout makes it type.
+    pub code: String,
     /// Whether the event is an auto-repeat of a held key.
     pub repeat: bool,
     /// Whether Alt (Option on mac) was held.
