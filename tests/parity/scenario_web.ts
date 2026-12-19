@@ -79,17 +79,16 @@ async function boot(page: Page): Promise<void> {
   await waitForAppReady(page);
 }
 
-// Press a proxy with a DOM click, as `closeWebMenu` does, rather than a pointer click.
-// The Markers window stays open for the whole run and its title bar covers the lower
-// half of the menu bar.
-// A menu opens over that window, but its proxies sit inside the menu bar's, which the
-// overlay stacks below the window's, so a pointer press there lands on the window.
-async function press(target: Locator): Promise<void> {
-  await target.first().evaluate((element) => (element as HTMLElement).click());
+// Operate a proxy from the keyboard, as a screen-reader user does: focus it, then Enter.
+// The focus handoff is part of what the menu steps check, since the single-key
+// shortcuts of a later step have to work after a menu was operated this way.
+async function activate(page: Page, target: Locator): Promise<void> {
+  await target.first().focus();
+  await page.keyboard.press("Enter");
 }
 
 async function openMenu(page: Page, menu: string): Promise<void> {
-  await press(page.getByRole("button", { name: menu, exact: true }));
+  await activate(page, page.getByRole("button", { name: menu, exact: true }));
   await page.waitForTimeout(400);
 }
 
@@ -150,7 +149,8 @@ async function setFilter(page: Page, field: string, value: number): Promise<void
 async function applyStep(page: Page, step: PlanStep): Promise<void> {
   if (step.action === "menu") {
     await openMenu(page, step.menu!);
-    await press(
+    await activate(
+      page,
       page
         .getByRole("checkbox", { name: step.item!, exact: true })
         .or(page.getByRole("button", { name: step.item!, exact: true }))
