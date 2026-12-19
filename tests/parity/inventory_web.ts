@@ -166,15 +166,16 @@ async function snapshot(
   return { nodes, actions };
 }
 
-// Open a combo box from the keyboard and wait for its choices.
+// Open a combo box from the keyboard and wait for the list it pops up.
 //
 // egui lays a popup out in an invisible first frame that the accessibility tree
-// leaves out, so the choices arrive a frame after the popup opens.
+// leaves out, so the list arrives a frame after the popup opens.
+// It may hold no choices at all, as a GF Store picker does before a store is added.
 async function openCombo(page: Page, id: string): Promise<void> {
   const combo = page.locator(`[data-ak="${id}"]`).first();
   await combo.evaluate((element) => (element as HTMLElement).focus());
   await page.keyboard.press("Enter");
-  await page.locator(`${OVERLAY} [role=listbox] [tabindex="0"]`).first().waitFor();
+  await page.locator(`${OVERLAY} [role=listbox]`).first().waitFor({ state: "attached" });
 }
 
 async function closeCombo(page: Page): Promise<void> {
