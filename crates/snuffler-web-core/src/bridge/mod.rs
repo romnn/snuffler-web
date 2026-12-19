@@ -77,10 +77,6 @@ pub(crate) use proto::pb::{
     BrowserFileLoadPage, BrowserSourceAck, BrowserSourceAckList, IngestMiniSeedRequest,
 };
 
-/// Local-file header of a zip archive, which is how a dataset bundle is
-/// recognized wherever one can arrive.
-const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
-
 /// The bridge's shared state: the activity ledger plus the latest result of every kind
 /// of Python work, each with the generation counter its consumer polls.
 #[derive(Default)]

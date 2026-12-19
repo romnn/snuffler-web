@@ -1,4 +1,4 @@
-use accesskit::{Action, Node, NodeId, Rect, Role, Tree, TreeId, TreeUpdate};
+use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use color_eyre::eyre::{self, eyre};
 
 use super::{Plan, Viewport, plan_tree};
@@ -14,7 +14,7 @@ fn update_of(nodes: Vec<(u64, Node)>, root_id: u64) -> TreeUpdate {
             .into_iter()
             .map(|(id, node)| (NodeId(id), node))
             .collect(),
-        tree: Some(Tree::new(NodeId(root_id))),
+        tree: Some(TreeInfo::new(NodeId(root_id))),
         focus: NodeId(root_id),
     }
 }

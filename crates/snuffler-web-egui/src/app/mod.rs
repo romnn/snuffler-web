@@ -208,18 +208,18 @@ impl App {
         }
     }
 
-    fn load_dropped_files(&mut self, ctx: &egui::Context) {
-        for file in ctx.input(|input| input.raw.dropped_files.clone()) {
-            let Some(bytes) = &file.bytes else {
-                continue;
-            };
-            let name = if file.name.is_empty() {
-                "dropped".to_owned()
-            } else {
-                file.name
-            };
-            let format = guess_format(&name);
-            let _submission = self.session.bridge.load_file(name, bytes.to_vec(), format);
+    fn load_dropped_files(&self, ctx: &egui::Context) {
+        // Every file eframe's web runner drops carries its browser file.
+        let files: Vec<web_sys::File> = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .filter_map(|file| file.web_file().cloned())
+                .collect()
+        });
+        if !files.is_empty() {
+            let _submission = self.session.bridge.open_dropped_files(files);
         }
     }
 
@@ -240,7 +240,7 @@ impl App {
             let deltat_range = self.session.scene_deltat_range();
             let fps = self.frame_stats_shown_fps;
             let previous_theme = self.session.state.wiggle_theme;
-            egui::Panel::bottom("controls").show_inside(ui, |ui| {
+            egui::Panel::bottom("controls").show(ui, |ui| {
                 controls::show(
                     ui,
                     &mut self.session.state,
@@ -256,7 +256,7 @@ impl App {
         self.show_marker_info_panel(ui);
         let central = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 let epoch = self.session.bridge.view_epoch();
                 let view = self.session.bridge.view();
                 waveform::show(
@@ -271,24 +271,6 @@ impl App {
             });
         self.last_waveform_rect = central.response.rect;
         central.inner.context_menu(|ui| self.main_menus(ui));
-    }
-}
-
-/// The pyrocko format name for a dropped file, from its extension.
-fn guess_format(name: &str) -> String {
-    let extension = std::path::Path::new(name)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or("");
-    if extension.eq_ignore_ascii_case("mseed")
-        || extension.eq_ignore_ascii_case("msd")
-        || extension.eq_ignore_ascii_case("seed")
-    {
-        "mseed".into()
-    } else if extension.eq_ignore_ascii_case("sac") {
-        "sac".into()
-    } else {
-        "detect".into()
     }
 }
 
