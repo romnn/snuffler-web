@@ -831,7 +831,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 [[package]]
 name = "ecolor"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 dependencies = [
  "bytemuck",
  "emath",
@@ -840,7 +840,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -873,7 +873,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 dependencies = [
  "accesskit",
  "ahash",
@@ -899,7 +899,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 dependencies = [
  "arboard",
  "bytemuck",
@@ -919,7 +919,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 dependencies = [
  "bytemuck",
  "egui",
@@ -940,7 +940,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "emath"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 dependencies = [
  "bytemuck",
 ]
@@ -948,7 +948,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -969,7 +969,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.34.3"
-source = "git+https://github.com/romnn/egui.git?branch=web-accesskit#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
+source = "git+https://github.com/romnn/egui.git?branch=web-accesskit-0.34#2e34b10e54dc9de692f492af4d4a8f48f5d5c885"
 
 [[package]]
 name = "equivalent"

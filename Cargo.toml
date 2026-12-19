@@ -138,11 +138,11 @@ url = "2"
 # (e.g. `path = "/Volumes/T7/dev/eframe/crates/eframe"`), and push + `cargo update`
 # when done: Cargo.lock pins the branch's commit, not its tip.
 [patch.crates-io]
-ecolor = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
-eframe = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
-egui = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
-egui-winit = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
-egui_glow = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
-emath = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
-epaint = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
-epaint_default_fonts = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit" }
+ecolor = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
+eframe = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
+egui = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
+egui-winit = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
+egui_glow = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
+emath = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
+epaint = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
+epaint_default_fonts = { git = "https://github.com/romnn/egui.git", branch = "web-accesskit-0.34" }
