@@ -547,10 +547,11 @@ async function settledOverlaySignature(page: Page): Promise<string> {
 
 // Focus a proxy and press Enter, sidestepping playwright's hit-target stability wait.
 // Under machine load the overlay rebuilds faster than a pointer click can prove the
-// element still, and the keyboard path needs only presence.
+// element still, and the keyboard path needs only presence, which it waits for: a
+// menu's entries reach the overlay a frame after the menu opens.
 // This is the same reason `toggleMenu` is keyboard-driven.
 async function pressProxy(page: Page, selector: string): Promise<void> {
-  await page.$eval(selector, (element) => (element as HTMLElement).focus());
+  await page.locator(selector).first().focus();
   await page.waitForTimeout(120);
   await page.keyboard.press("Enter");
 }
