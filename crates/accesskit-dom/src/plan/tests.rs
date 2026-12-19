@@ -152,6 +152,40 @@ fn an_explicit_labelled_by_relation_names_a_container() -> eyre::Result<()> {
     Ok(())
 }
 
+/// A menu the toolkit parents under the button that opened it mounts beside the button, so no
+/// control's element holds another's.
+#[test]
+fn a_popup_mounts_beside_its_opener() -> eyre::Result<()> {
+    let root = with_children(Role::Window, &[1]);
+    let bar = with_children(Role::MenuBar, &[2]);
+    let mut opener = with_children(Role::Button, &[3]);
+    opener.set_label("File");
+    let menu = with_children(Role::Menu, &[4]);
+    let mut item = Node::new(Role::MenuItem);
+    item.set_label("Open…");
+
+    let update = update_of(
+        vec![(0, root), (1, bar), (2, opener), (3, menu), (4, item)],
+        0,
+    );
+    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+
+    assert_eq!(plan_for(&plans, 3)?.projected_parent, Some(1));
+    assert_eq!(plan_for(&plans, 4)?.projected_parent, Some(3));
+    let controls: Vec<u64> = plans
+        .iter()
+        .filter(|plan| plan.proxy.is_interactive)
+        .map(|plan| plan.node_id)
+        .collect();
+    assert!(
+        plans.iter().all(|plan| !plan
+            .projected_parent
+            .is_some_and(|parent| controls.contains(&parent))),
+        "a control holds another proxy"
+    );
+    Ok(())
+}
+
 /// A nameless control is linked to the text immediately to its left on the same row.
 #[test]
 fn borrows_the_label_beside_a_control() -> eyre::Result<()> {

@@ -249,6 +249,29 @@ async function checkStructure(page: Page): Promise<void> {
     `${base.rangedSliderCount}/${base.sliderCount}`
   );
   check("status is a live region", base.liveRegionCount >= 1);
+
+  // egui parents a menu under the button that opened it, but no interactive element may
+  // contain another, so the menu has to mount beside its button.
+  const toggleFile = async () => {
+    await page.$eval(`${OVERLAY} [aria-label="File"]`, (element) =>
+      (element as HTMLElement).focus()
+    );
+    await page.keyboard.press("Enter");
+  };
+  await toggleFile();
+  await page.locator(`${OVERLAY} [role=menu]`).first().waitFor({ state: "attached" });
+  const nestingControls = await page.evaluate(() =>
+    [...document.querySelectorAll('#snuffler-a11y [tabindex="0"]')]
+      .filter((control) => control.querySelector("[data-ak]"))
+      .map((control) => control.getAttribute("aria-label") ?? control.getAttribute("data-ak"))
+  );
+  check(
+    "no control holds another proxy, an open menu included",
+    nestingControls.length === 0,
+    nestingControls.join(", ")
+  );
+  await toggleFile();
+  await page.locator(`${OVERLAY} [role=menu]`).first().waitFor({ state: "detached" });
 }
 
 async function checkBorrowedNames(page: Page): Promise<void> {

@@ -108,13 +108,21 @@ fn walk_children<'a>(
         };
         let projected_parent_of_children = match Proxy::for_node(node, nodes_by_id, policy) {
             Some(proxy) => {
+                // A control is a leaf in the DOM, since HTML lets no interactive element hold
+                // another: a popup the toolkit parents under the button that opened it mounts
+                // beside that button instead of inside it.
+                let children_parent = if proxy.is_interactive {
+                    projected_parent
+                } else {
+                    Some(node_id)
+                };
                 plans.push(Plan {
                     node_id,
                     projected_parent,
                     node,
                     proxy,
                 });
-                Some(node_id)
+                children_parent
             }
             // An unprojected node's children are hoisted to the nearest projected ancestor.
             None => projected_parent,
