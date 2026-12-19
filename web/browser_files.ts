@@ -258,6 +258,11 @@ export async function openFiles() {
   return await startFileLoad(fileSources(files));
 }
 
+// Files dropped on the app, read like picked snapshots.
+export async function openDroppedFiles(files: File[]) {
+  return await startFileLoad(fileSources(files));
+}
+
 // Recursively load every file under a picked directory (snuffler's "Open waveform
 // directory").
 // No extension filter: snuffler hands every file to format detection, which is
@@ -320,14 +325,15 @@ export async function reloadFiles() {
   return await startFileLoad(reloadSources());
 }
 
-// Rust reports which sources it loaded, with the mtime it saw.
-// A bundle replaces the whole session, so it also forgets every other source.
+// Rust reports which files it loaded, with the mtime it saw.
+// A bundle replaces the whole session, so it forgets every other source, even when
+// it is a dropped or <input> file without a handle of its own.
 export function acknowledgeSources(bytes: Uint8Array) {
   const acknowledgements = fromBinary(BrowserSourceAckListSchema, bytes);
   for (const source of acknowledgements.sources) {
     const current = openSources.get(source.sourceId);
-    if (!current) continue;
     if (source.bundle) openSources.clear();
+    if (!current) continue;
     openSources.set(source.sourceId, {
       handle: current.handle,
       mtime: Number(source.lastModified),

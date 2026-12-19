@@ -2,6 +2,9 @@ from collections.abc import Iterable
 
 from pyrocko.trace import Trace
 
+class FileLoadError(Exception): ...
+
+def detect_format(filename: str) -> str: ...
 def load(path: str, format: str = ...) -> Iterable[Trace]: ...
 def save(
     traces: Iterable[Trace],

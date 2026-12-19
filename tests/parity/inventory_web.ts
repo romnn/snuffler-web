@@ -50,8 +50,8 @@ interface OverlayNode {
   valuenow: number | null;
   focusable: boolean;
   dialog: string | null;
-  label: string;
-  branch: string;
+  // The radio group the node sits in, by id.
+  group: string | null;
 }
 
 interface MenuEntry {
@@ -153,16 +153,7 @@ function readOverlay(): OverlayNode[] {
       valuenow: numberAttribute(element, "aria-valuenow"),
       focusable: element.getAttribute("tabindex") === "0",
       dialog: element.closest('[role="dialog"]')?.getAttribute("aria-label") ?? null,
-      label:
-        document
-          .getElementById(element.getAttribute("aria-labelledby") ?? "")
-          ?.textContent?.trim() ?? "",
-      branch: (() => {
-        let ancestor = element;
-        while (ancestor.parentElement && ancestor.parentElement !== root)
-          ancestor = ancestor.parentElement;
-        return ancestor.getAttribute("data-ak") ?? "";
-      })(),
+      group: element.parentElement?.closest('[role="radiogroup"]')?.getAttribute("data-ak") ?? null,
     }))
     .filter((node) => node.name.length > 0);
 }
@@ -175,21 +166,33 @@ async function snapshot(
   return { nodes, actions };
 }
 
-async function comboChoices(page: Page, id: string): Promise<string[]> {
-  const before = new Set(
-    await page
-      .locator(`${OVERLAY} > [data-ak]`)
-      .evaluateAll((elements) => elements.map((element) => element.getAttribute("data-ak")))
-  );
+// Open a combo box from the keyboard and wait for the list it pops up.
+//
+// egui lays a popup out in an invisible first frame that the accessibility tree
+// leaves out, so the list arrives a frame after the popup opens.
+// It may hold no choices at all, as a GF Store picker does before a store is added.
+async function openCombo(page: Page, id: string): Promise<void> {
   const combo = page.locator(`[data-ak="${id}"]`).first();
   await combo.evaluate((element) => (element as HTMLElement).focus());
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(150);
-  const choices = (await snapshot(page)).nodes
-    .filter((node) => !before.has(node.branch) && ["button", "radio", "option"].includes(node.role))
-    .map((node) => node.name);
+  await page.locator(`${OVERLAY} [role=listbox]`).first().waitFor({ state: "attached" });
+}
+
+async function closeCombo(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(100);
+  await page.locator(`${OVERLAY} [role=listbox]`).first().waitFor({ state: "detached" });
+}
+
+// The choices a combo box offers: the entries of the list it pops up, which egui
+// places under the combo box's own window.
+async function comboChoices(page: Page, id: string): Promise<string[]> {
+  await openCombo(page, id);
+  const choices = await page
+    .locator(`${OVERLAY} [role=listbox] [aria-label][tabindex="0"]`)
+    .evaluateAll((elements) =>
+      elements.map((element) => (element.getAttribute("aria-label") ?? "").trim())
+    );
+  await closeCombo(page);
   return [...new Set(choices)];
 }
 
@@ -289,19 +292,16 @@ function controlsFrom(nodes: OverlayNode[]): Record<string, unknown>[] {
   const controls: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (const node of nodes) {
-    if (node.role === "button" && node.label) {
-      const choices = nodes.filter(
-        (other) => other.role === "button" && other.label === node.label
-      );
-      if (choices.length > 1 && !seen.has(node.label)) {
-        seen.add(node.label);
-        controls.push({
-          name: node.label,
-          role: "choice",
-          choices: choices.map((choice) => choice.name),
-        });
-      }
-      if (choices.length > 1) continue;
+    if (node.role === "radiogroup") {
+      const choices = nodes.filter((other) => other.group === node.id && other.role === "radio");
+      if (choices.length === 0) throw new Error(`radio group ${node.name} holds no radio buttons`);
+      seen.add(node.name);
+      controls.push({
+        name: node.name,
+        role: "choice",
+        choices: choices.map((choice) => choice.name),
+      });
+      continue;
     }
     const traceDisplayShortcut = node.role === "button" && node.name.startsWith("Trace display: ");
     if ((!interactiveRoles.has(node.role) && !traceDisplayShortcut) || seen.has(node.name))
@@ -410,11 +410,7 @@ async function collectSnufflings(
           node.dialog === dialog.name && node.role === "combobox" && node.name === "Source type"
       );
       if (!source) throw new Error("Seismosizer source choice missing");
-      await page
-        .locator(`[data-ak="${source.id}"]`)
-        .evaluate((element) => (element as HTMLElement).focus());
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(100);
+      await openCombo(page, source.id);
       await activate(page, plan.source);
       nodes = (await snapshot(page)).nodes;
     }
@@ -551,10 +547,11 @@ async function settledOverlaySignature(page: Page): Promise<string> {
 
 // Focus a proxy and press Enter, sidestepping playwright's hit-target stability wait.
 // Under machine load the overlay rebuilds faster than a pointer click can prove the
-// element still, and the keyboard path needs only presence.
+// element still, and the keyboard path needs only presence, which it waits for: a
+// menu's entries reach the overlay a frame after the menu opens.
 // This is the same reason `toggleMenu` is keyboard-driven.
 async function pressProxy(page: Page, selector: string): Promise<void> {
-  await page.$eval(selector, (element) => (element as HTMLElement).focus());
+  await page.locator(selector).first().focus();
   await page.waitForTimeout(120);
   await page.keyboard.press("Enter");
 }

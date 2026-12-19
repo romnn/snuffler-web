@@ -44,6 +44,7 @@ export {
   loadStations,
   loadStationXml,
   openDirectory,
+  openDroppedFiles,
   openFiles,
   pickCakeModel,
   readFileLoadPage,

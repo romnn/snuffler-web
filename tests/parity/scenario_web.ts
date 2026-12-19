@@ -15,7 +15,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Page } from "playwright";
+import { type Locator, type Page } from "playwright";
 
 import {
   appUrl,
@@ -79,8 +79,16 @@ async function boot(page: Page): Promise<void> {
   await waitForAppReady(page);
 }
 
+// Operate a proxy from the keyboard, as a screen-reader user does: focus it, then Enter.
+// The focus handoff is part of what the menu steps check, since the single-key
+// shortcuts of a later step have to work after a menu was operated this way.
+async function activate(page: Page, target: Locator): Promise<void> {
+  await target.first().focus();
+  await page.keyboard.press("Enter");
+}
+
 async function openMenu(page: Page, menu: string): Promise<void> {
-  await page.getByRole("button", { name: menu, exact: true }).first().click();
+  await activate(page, page.getByRole("button", { name: menu, exact: true }));
   await page.waitForTimeout(400);
 }
 
@@ -141,13 +149,12 @@ async function setFilter(page: Page, field: string, value: number): Promise<void
 async function applyStep(page: Page, step: PlanStep): Promise<void> {
   if (step.action === "menu") {
     await openMenu(page, step.menu!);
-    await page
-      .getByRole("checkbox", { name: step.item!, exact: true })
-      .first()
-      .click()
-      .catch(async () => {
-        await page.getByRole("button", { name: step.item!, exact: true }).first().click();
-      });
+    await activate(
+      page,
+      page
+        .getByRole("checkbox", { name: step.item!, exact: true })
+        .or(page.getByRole("button", { name: step.item!, exact: true }))
+    );
     await page.waitForTimeout(400);
     await closeWebMenu(page, step.menu!, step.item!);
     return;

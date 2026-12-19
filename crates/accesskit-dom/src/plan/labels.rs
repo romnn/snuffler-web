@@ -7,16 +7,14 @@ use rustc_hash::FxHashSet;
 
 use super::Plan;
 
-/// Points controls at the label the toolkit named with a `LabelledBy` relation.
+/// Points proxies at the label the toolkit named with a `LabelledBy` relation.
 ///
 /// The explicit relation outranks the geometric guess in [`borrow_adjacent_labels`].
-/// It matters most for combo boxes, whose own label is the selected value.
+/// It matters most for combo boxes, whose own label is the selected value, and it names
+/// containers too, such as a radio group whose caption is painted beside it.
 pub(super) fn link_explicit_labels(plans: &mut [Plan<'_>]) {
     let planned_ids: FxHashSet<u64> = plans.iter().map(|plan| plan.node_id).collect();
     for plan in plans.iter_mut() {
-        if !plan.proxy.is_interactive {
-            continue;
-        }
         // An `aria-labelledby` naming an unprojected element names nothing.
         let label_id = plan
             .node

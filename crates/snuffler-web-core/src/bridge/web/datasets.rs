@@ -1,5 +1,5 @@
-//! Operations that replace or extend the pile: examples, bundles, dropped files,
-//! URLs and FDSN downloads.
+//! Operations that replace or extend the pile: examples, bundles, URLs and FDSN
+//! downloads.
 
 use super::*;
 
@@ -43,43 +43,6 @@ impl Bridge {
                 state.snuffling = None;
                 state.clear_event_state();
                 state.replace_scene(scene);
-                Ok(())
-            },
-        )
-    }
-
-    /// Appends waveform bytes supplied by the frontend to the pile.
-    ///
-    /// Snuffler's `open_waveforms` appends too (`pile_viewer.py:1651`); the boot
-    /// example is dropped first by the bridge's example-pile rule.
-    pub fn load_file(&self, name: String, data: Vec<u8>, format: String) -> Submission {
-        // A dropped file may be a whole dataset.
-        // Deciding on the bytes rather than the extension means a bundle behaves the same
-        // however it arrives: dropped, picked, or fetched from the Examples menu.
-        if data.starts_with(ZIP_MAGIC) {
-            return self.load_bundle_bytes(name, data);
-        }
-        self.inner.borrow_mut().choose_source();
-        let inner = self.inner.clone();
-        let detail = Some(name.clone());
-        submit_job(
-            self.inner.clone(),
-            self.repaint.clone(),
-            Operation::LoadBytes,
-            detail,
-            Vec::new(),
-            async move {
-                let result = client()
-                    .load_bytes(pb::LoadBytesRequest {
-                        name,
-                        format,
-                        append: true,
-                        content: data,
-                        source_id: String::new(),
-                        replace_source: false,
-                    })
-                    .await?;
-                inner.borrow_mut().install_waveform_result(result);
                 Ok(())
             },
         )
@@ -230,19 +193,6 @@ impl Bridge {
             marker_budget: Some(standard_marker_budget()),
         };
         self.submit_bundle_load(request, title)
-    }
-
-    /// The same load for an archive that is already in hand (dropped on the
-    /// window, or picked from disk) rather than fetched.
-    fn load_bundle_bytes(&self, name: String, data: Vec<u8>) -> Submission {
-        let request = pb::LoadBundleRequest {
-            url: String::new(),
-            sha256: String::new(),
-            content: data,
-            name: name.clone(),
-            marker_budget: Some(standard_marker_budget()),
-        };
-        self.submit_bundle_load(request, name)
     }
 
     fn submit_bundle_load(&self, request: pb::LoadBundleRequest, label: String) -> Submission {

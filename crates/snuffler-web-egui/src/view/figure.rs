@@ -247,7 +247,7 @@ impl FigureCache {
         if let Some((_, texture)) = self.textures.get(kind) {
             // Figures are rendered at a fixed high resolution; fit them to the
             // window width (allowing modest upscaling), preserving aspect ratio.
-            let size = texture.size_vec2();
+            let size = texture.resolution_vec2();
             let scale = (ui.available_width().max(64.0) / size.x.max(1.0)).min(2.0);
             egui::ScrollArea::both().show(ui, |ui| {
                 ui.add(egui::Image::new(texture).fit_to_exact_size(size * scale));

@@ -1,5 +1,5 @@
-//! Files the browser reads for the user: picked waveform files and directories, the
-//! watched-file reload, and the single files a metadata picker returns.
+//! Files the browser reads for the user: picked and dropped waveform files, picked
+//! directories, the watched-file reload, and the single files a metadata picker returns.
 //!
 //! `bridge.js` hands files over a page at a time.
 //! A load is one ledger flow whose children are the per-file `LoadBytes` or
@@ -102,12 +102,10 @@ pub(super) fn picked_file_texts(
         .collect()
 }
 
-/// Tells `bridge.js` which version of a file handle is now loaded, so the watched-file
-/// poll only rereads it once it changes again.
+/// Tells `bridge.js` which version of a file is now loaded, so the watched-file poll
+/// only rereads a file handle once it changes again, and a bundle forgets the files it
+/// replaced even when it has no handle of its own.
 fn acknowledge_source(file: &pb::BrowserFile) {
-    if file.source_id.is_empty() {
-        return;
-    }
     js_acknowledge_sources(
         BrowserSourceAckList {
             sources: vec![BrowserSourceAck {
@@ -376,36 +374,52 @@ async fn run_file_load(
 
 impl Bridge {
     /// Open local waveform files via a browser picker and append them.
-    ///
-    /// Asking counts as picking the pile's source even before the picker opens, since
-    /// the picker only opens once the job lane reaches it, behind a boot example that
-    /// must not replace these files.
     pub fn open_files(&self) -> Submission {
-        let fence = {
-            let mut state = self.inner.borrow_mut();
-            state.choose_source();
-            state.live_session_fence()
-        };
-        let inner = self.inner.clone();
-        submit_flow_with_outcome(
-            self.inner.clone(),
-            self.repaint.clone(),
+        self.append_browser_files(
             Operation::OpenSelectedFiles,
-            Some("selected files".to_owned()),
-            Vec::new(),
-            move |flow| async move {
-                let page =
-                    decode_browser_file_page(js_open_files().await, "open_files", "opening files")?;
-                run_file_load(inner, flow, page, SourceLoadMode::Append, fence).await
-            },
+            "selected files",
+            js_open_files(),
+            "open_files",
+            "opening files",
+        )
+    }
+
+    /// Append files dropped on the frontend, loaded as picked files are.
+    pub fn open_dropped_files(&self, files: Vec<web_sys::File>) -> Submission {
+        self.append_browser_files(
+            Operation::OpenSelectedFiles,
+            "dropped files",
+            js_open_dropped_files(files),
+            "open_dropped_files",
+            "reading dropped files",
         )
     }
 
     /// Recursively load every waveform file under a picked directory
     /// (Chromium File System Access); appends them to the pile.
-    ///
-    /// Asking counts as picking the pile's source, as for [`Self::open_files`].
     pub fn open_directory(&self) -> Submission {
+        self.append_browser_files(
+            Operation::OpenDirectory,
+            "selected directory",
+            js_open_directory(),
+            "open_directory",
+            "opening a directory",
+        )
+    }
+
+    /// Appends the files whose first page `first_page` resolves to, as one ledger flow.
+    ///
+    /// Asking counts as picking the pile's source even before `first_page` runs, since a
+    /// picker only opens once the job lane reaches it, behind a boot example that must not
+    /// replace these files.
+    fn append_browser_files(
+        &self,
+        operation: Operation,
+        detail: &str,
+        first_page: impl Future<Output = Result<JsValue, JsValue>> + 'static,
+        field: &'static str,
+        action: &'static str,
+    ) -> Submission {
         let fence = {
             let mut state = self.inner.borrow_mut();
             state.choose_source();
@@ -415,15 +429,11 @@ impl Bridge {
         submit_flow_with_outcome(
             self.inner.clone(),
             self.repaint.clone(),
-            Operation::OpenDirectory,
-            Some("selected directory".to_owned()),
+            operation,
+            Some(detail.to_owned()),
             Vec::new(),
             move |flow| async move {
-                let page = decode_browser_file_page(
-                    js_open_directory().await,
-                    "open_directory",
-                    "opening a directory",
-                )?;
+                let page = decode_browser_file_page(first_page.await, field, action)?;
                 run_file_load(inner, flow, page, SourceLoadMode::Append, fence).await
             },
         )

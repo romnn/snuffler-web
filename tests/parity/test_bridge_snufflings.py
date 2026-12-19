@@ -333,6 +333,42 @@ def test_failed_bundle_load_restores_the_entire_previous_dataset(
     assert state.station_xmls == [stationxml]
 
 
+MSEED_RECORD_LENGTH = 512
+
+
+def blank_sequence_numbers(path: Path) -> None:
+    """Blank every record's sequence number, as some MiniSEED writers leave it."""
+    data = bytearray(path.read_bytes())
+    for start in range(0, len(data), MSEED_RECORD_LENGTH):
+        data[start : start + 6] = b"      "
+    path.write_bytes(bytes(data))
+
+
+def test_a_file_loads_as_its_content_whatever_its_name(tmp_path: Path) -> None:
+    trace = make_trace("XX", "SAC", "BHZ", 0.0, 100, 1.0)
+    path = tmp_path / "misnamed.mseed"
+    pio.save([trace], str(path), format="sac")
+
+    loaded = waveforms.load_path_traces(str(path), "detect")
+
+    assert [loaded_trace.nslc_id for loaded_trace in loaded] == [trace.nslc_id]
+
+
+def test_a_blank_sequence_number_loads_when_the_name_says_mseed(tmp_path: Path) -> None:
+    trace = make_trace("XX", "BLANK", "BHZ", 0.0, 100, 1.0)
+    named = tmp_path / "blank.mseed"
+    pio.save([trace], str(named), format="mseed", record_length=MSEED_RECORD_LENGTH)
+    blank_sequence_numbers(named)
+    unnamed = tmp_path / "blank.bin"
+    unnamed.write_bytes(named.read_bytes())
+
+    loaded = waveforms.load_path_traces(str(named), "detect")
+
+    assert [loaded_trace.nslc_id for loaded_trace in loaded] == [trace.nslc_id]
+    with pytest.raises(pio.FileLoadError):
+        waveforms.load_path_traces(str(unnamed), "detect")
+
+
 def test_valid_live_reset_retires_the_boot_example_flag(tmp_path: Path) -> None:
     state.traces[:] = [make_trace("BOOT", "DEMO", "BHZ", 0.0, 100, 1.0)]
     state.pile_is_example = True
