@@ -350,21 +350,22 @@ async fn shutdown_signal() {
         }
     };
 
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(err) => {
-                warn!(%err, "failed to install terminate handler");
-                pending::<()>().await;
+    let terminate = cfg_select! {
+        unix => {
+            async {
+                match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                    Ok(mut signal) => {
+                        signal.recv().await;
+                    }
+                    Err(err) => {
+                        warn!(%err, "failed to install terminate handler");
+                        pending::<()>().await;
+                    }
+                }
             }
         }
+        _ => pending::<()>(),
     };
-
-    #[cfg(not(unix))]
-    let terminate = pending::<()>();
 
     tokio::select! {
         () = ctrl_c => {},
@@ -390,10 +391,9 @@ mod tests {
                 let mut stream = BufReader::new(stream);
                 loop {
                     let mut line = String::new();
-                    eyre::ensure!(
-                        stream.read_line(&mut line).await? > 0,
-                        "request ended early"
-                    );
+                    let 1.. = stream.read_line(&mut line).await? else {
+                        eyre::bail!("request ended early");
+                    };
                     if line == "\r\n" {
                         break;
                     }
@@ -401,6 +401,9 @@ mod tests {
                 stream
                     .write_all(
                         format!(
+                            // HTTP ends its lines with CRLF, which a multi-line literal cannot
+                            // spell.
+                            // ast-grep-ignore: rust-multiline-string-needs-indoc
                             "HTTP/1.1 {status}\r\nContent-Length: 0\r\nLocation: /health\r\n\r\n"
                         )
                         .as_bytes(),

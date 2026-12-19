@@ -1,0 +1,12 @@
+id: proto-one-service-per-file
+language: proto
+severity: error
+message: "Declare at most one gRPC service per proto file."
+note: >-
+  Move each further service into a file of its own, named for the service, with the messages only it
+  uses.
+rule:
+  kind: service
+  follows:
+    stopBy: end
+    kind: service

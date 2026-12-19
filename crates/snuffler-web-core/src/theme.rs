@@ -7,21 +7,22 @@
 //! This module holds only what the application state has to carry, persist and act
 //! on, so adding a theme needs its variant and availability entry here plus its palette there.
 
+use strum::EnumIter;
+
 use crate::state::Subsort;
 
 /// Canvas polarity: the light/dark preference the frontend resolves the app to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `Theme::iter()` sweeps every canvas a theme can render on, light first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum Theme {
-    /// Dark surfaces and light foregrounds.
-    Dark,
     /// Light surfaces and dark foregrounds.
     Light,
+    /// Dark surfaces and light foregrounds.
+    Dark,
 }
 
 impl Theme {
-    /// Both polarities, for sweeps over every canvas a theme can render on.
-    pub const ALL: [Theme; 2] = [Theme::Light, Theme::Dark];
-
     /// Maps a frontend-specific dark-mode flag into this vocabulary.
     #[must_use]
     pub const fn from_dark(dark: bool) -> Self {

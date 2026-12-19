@@ -10,6 +10,7 @@ use std::ops::RangeInclusive;
 
 use egui::AtomExt as _;
 use snuffler_web_core::state::{AppState, ColorScale, Colormap, ViewMode, WaterfallSettings};
+use strum::IntoEnumIterator as _;
 
 /// Width of a control row's label column.
 const LABEL_WIDTH_PX: f32 = 120.0;
@@ -585,14 +586,14 @@ fn colorbar_controls(ui: &mut egui::Ui, settings: &mut WaterfallSettings) {
     egui::ComboBox::from_label("Colormap")
         .selected_text(settings.colormap.label())
         .show_ui(ui, |ui| {
-            for colormap in Colormap::ALL {
+            for colormap in Colormap::iter() {
                 ui.selectable_value(&mut settings.colormap, colormap, colormap.label());
             }
         });
     egui::ComboBox::from_label("Scale")
         .selected_text(settings.color_scale.label())
         .show_ui(ui, |ui| {
-            for color_scale in ColorScale::ALL {
+            for color_scale in ColorScale::iter() {
                 ui.selectable_value(&mut settings.color_scale, color_scale, color_scale.label());
             }
         });

@@ -107,13 +107,15 @@
     the egui frontend — all of which build on the host. Stringify the JS
     exception at the boundary instead.
   - **Tests use `color-eyre`, and only where they can actually fail.** A test that
-    reaches for a fixture returns `eyre::Result<()>` and propagates with `?`,
-    `bail!`, `ensure!`, or `let ... else { bail!(…) }`. A test whose only failure
-    is an assertion stays a plain `fn` with `assert!`/`assert_eq!` — do not wrap an
-    infallible test in a `Result` it never uses.
+    reaches for a fixture returns `eyre::Result<()>` and propagates fixture errors
+    with `?`, `bail!`, or `let ... else { bail!(…) }`. Assertions use
+    `assert!`/`assert_eq!`, never `ensure!`: a failed assertion shows the values
+    it compared, where an `ensure!` error carries only its message. A test whose
+    only failure is an assertion stays a plain `fn` — do not wrap an infallible
+    test in a `Result` it never uses.
 
   **Always spell the type `eyre::Result`.** Import the module
-  (`use color_eyre::eyre::{self, bail, ensure};`) and write `-> eyre::Result<()>`.
+  (`use color_eyre::eyre::{self, bail};`) and write `-> eyre::Result<()>`.
   Never import `Result` directly, never alias it to something else, and never
   shadow `std::result::Result` — at a glance the reader has to see which `Result`
   a signature means without checking the imports.
@@ -123,3 +125,19 @@
   `#![expect(clippy::unwrap_used, …)]` to get around them is a hole in the very
   policy the lints exist to enforce — the fix is an error that says what was
   missing, not a suppression.
+
+## Decisions
+
+- **Read `adr/` before changing an area it governs.** Each architecture decision record there says
+  what was decided and why. A change that alters a recorded decision writes a new ADR that
+  supersedes it, rather than editing the old one.
+
+## Releases
+
+- **A user-facing change adds a bullet under `## Unreleased` in `CHANGELOG.md`** in the same pull
+  request: a feature, a fix users can notice, or a change in behavior. Lead a breaking change with
+  `**Breaking:**`. CI, tooling, tests, refactors and dependency bumps get no entry.
+- **Users see the web app, the container images and the Helm charts.** A patch release keeps the
+  app's `?example=` links, the images' ports and environment, the proxy's flags, and the charts'
+  values working. None of the crates is published, so their APIs promise nothing outside this
+  repository.

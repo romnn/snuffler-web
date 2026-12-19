@@ -274,7 +274,7 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use color_eyre::eyre::{self, bail, ensure};
+    use color_eyre::eyre::{self, bail};
 
     use super::{BatchAction, Inner, LiveIngestCompletion, MAILBOX_MAX_RESIDENCE_S};
     use crate::activity::{JobHandle, Operation};
@@ -362,50 +362,54 @@ mod tests {
         let mut inner = streaming_inner();
 
         // The reset batch, with batch 1 arriving while it is in flight
-        ensure!(
-            deliver(&mut inner, 0, 0.0)? == Some((0, 0)),
+        assert_eq!(
+            deliver(&mut inner, 0, 0.0)?,
+            Some((0, 0)),
             "batch 0 goes out at once"
         );
-        ensure!(
+        assert!(
             deliver(&mut inner, 1, 1.0)?.is_none(),
             "batch 1 waits for the reset"
         );
-        ensure!(
-            acknowledge(&mut inner, 0, 0)? == Some((1, 1)),
+        assert_eq!(
+            acknowledge(&mut inner, 0, 0)?,
+            Some((1, 1)),
             "the mailbox follows the reset"
         );
 
         // Batch 1 alone in flight, with 2 and 3 arriving meanwhile
-        ensure!(
+        assert!(
             deliver(&mut inner, 2, 2.0)?.is_none(),
             "batch 2 waits for batch 1"
         );
-        ensure!(
+        assert!(
             deliver(&mut inner, 3, 3.0)?.is_none(),
             "batch 3 waits for batch 1"
         );
-        ensure!(
-            acknowledge(&mut inner, 1, 1)? == Some((2, 3)),
+        assert_eq!(
+            acknowledge(&mut inner, 1, 1)?,
+            Some((2, 3)),
             "2 and 3 coalesce"
         );
 
         // The coalesced ingest in flight, with 4 arriving meanwhile
-        ensure!(
+        assert!(
             deliver(&mut inner, 4, 4.0)?.is_none(),
             "batch 4 waits for 2..=3"
         );
-        ensure!(acknowledge(&mut inner, 2, 3)? == Some((4, 4)), "4 follows");
-        ensure!(
+        assert_eq!(acknowledge(&mut inner, 2, 3)?, Some((4, 4)), "4 follows");
+        assert!(
             acknowledge(&mut inner, 4, 4)?.is_none(),
             "nothing is left queued"
         );
 
         // With nothing in flight, the next batch goes out at once again
-        ensure!(
-            deliver(&mut inner, 5, 5.0)? == Some((5, 5)),
+        assert_eq!(
+            deliver(&mut inner, 5, 5.0)?,
+            Some((5, 5)),
             "batch 5 goes out at once"
         );
-        ensure!(
+        assert!(
             inner.diagnostic.is_none(),
             "an in-order stream reports nothing"
         );
@@ -417,18 +421,18 @@ mod tests {
     #[test]
     fn a_gap_closes_the_stream_with_a_reason() -> eyre::Result<()> {
         let mut inner = streaming_inner();
-        ensure!(
+        assert!(
             deliver(&mut inner, 0, 0.0)?.is_some(),
             "batch 0 goes out at once"
         );
 
         let action = inner.accept_live_batch(&stream(), vec![0; 512], 2, 1.0);
 
-        ensure!(
+        assert!(
             matches!(action, BatchAction::Closed),
             "a skipped batch closes the stream"
         );
-        ensure!(
+        assert!(
             matches!(
                 inner.diagnostic,
                 Some(BridgeError::Seedlink(SeedlinkError::OutOfOrder {
@@ -439,7 +443,7 @@ mod tests {
             "the diagnostic names the gap, got {:?}",
             inner.diagnostic
         );
-        ensure!(
+        assert!(
             !inner.live.ingest.is_current(STREAM, SESSION),
             "the stream is retired"
         );
@@ -451,34 +455,35 @@ mod tests {
     #[test]
     fn mailbox_expiry_during_the_reset_stays_visible() -> eyre::Result<()> {
         let mut inner = streaming_inner();
-        ensure!(
+        assert!(
             deliver(&mut inner, 0, 0.0)?.is_some(),
             "batch 0 goes out at once"
         );
 
         // Batch 1 queues, then expires when batch 2 arrives too late after it
-        ensure!(
+        assert!(
             deliver(&mut inner, 1, 1.0)?.is_none(),
             "batch 1 waits for the reset"
         );
-        ensure!(
+        assert!(
             deliver(&mut inner, 2, 2.0 + MAILBOX_MAX_RESIDENCE_S)?.is_none(),
             "batch 2 queues"
         );
-        ensure_lagged(&inner, 512)?;
+        assert_lagged(&inner, 512);
 
         // The reset's acknowledgement clears the previous source's diagnostic, but not
         // this one, and the stream resumes from batch 2
-        ensure!(
-            acknowledge(&mut inner, 0, 0)? == Some((2, 2)),
+        assert_eq!(
+            acknowledge(&mut inner, 0, 0)?,
+            Some((2, 2)),
             "batch 2 follows the reset"
         );
-        ensure_lagged(&inner, 512)?;
-        ensure!(
+        assert_lagged(&inner, 512);
+        assert!(
             acknowledge(&mut inner, 2, 2)?.is_none(),
             "nothing is left queued"
         );
-        ensure_lagged(&inner, 512)?;
+        assert_lagged(&inner, 512);
         Ok(())
     }
 
@@ -487,48 +492,50 @@ mod tests {
     #[test]
     fn mailbox_expiry_while_streaming_stays_visible() -> eyre::Result<()> {
         let mut inner = streaming_inner();
-        ensure!(
+        assert!(
             deliver(&mut inner, 0, 0.0)?.is_some(),
             "batch 0 goes out at once"
         );
-        ensure!(
+        assert!(
             acknowledge(&mut inner, 0, 0)?.is_none(),
             "nothing is queued"
         );
-        ensure!(
+        assert!(
             deliver(&mut inner, 1, 1.0)?.is_some(),
             "batch 1 goes out at once"
         );
 
         // Batches 2 and 3 queue, then expire when batch 4 arrives too late after them
-        ensure!(
+        assert!(
             deliver(&mut inner, 2, 2.0)?.is_none(),
             "batch 2 waits for batch 1"
         );
-        ensure!(
+        assert!(
             deliver(&mut inner, 3, 3.0)?.is_none(),
             "batch 3 waits for batch 1"
         );
-        ensure!(
+        assert!(
             deliver(&mut inner, 4, 4.0 + MAILBOX_MAX_RESIDENCE_S)?.is_none(),
             "batch 4 queues"
         );
-        ensure_lagged(&inner, 1024)?;
+        assert_lagged(&inner, 1024);
 
         // The stream resumes from batch 4 and keeps the loss on screen
-        ensure!(
-            acknowledge(&mut inner, 1, 1)? == Some((4, 4)),
+        assert_eq!(
+            acknowledge(&mut inner, 1, 1)?,
+            Some((4, 4)),
             "batch 4 follows"
         );
-        ensure!(
+        assert!(
             acknowledge(&mut inner, 4, 4)?.is_none(),
             "nothing is left queued"
         );
-        ensure!(
-            deliver(&mut inner, 5, 20.0)? == Some((5, 5)),
+        assert_eq!(
+            deliver(&mut inner, 5, 20.0)?,
+            Some((5, 5)),
             "the stream goes on"
         );
-        ensure_lagged(&inner, 1024)?;
+        assert_lagged(&inner, 1024);
         Ok(())
     }
 
@@ -565,7 +572,7 @@ mod tests {
     #[test]
     fn an_acknowledgement_from_another_session_cannot_advance_the_stream() -> eyre::Result<()> {
         let mut inner = streaming_inner();
-        ensure!(deliver(&mut inner, 0, 0.0)?.is_some());
+        assert!(deliver(&mut inner, 0, 0.0)?.is_some());
         let result = inner.complete_live_ingest(
             Ok(pb::IngestMiniSeedResult {
                 stream_id: STREAM.0,
@@ -577,13 +584,13 @@ mod tests {
             0,
             &stream(),
         );
-        ensure!(matches!(result, LiveIngestCompletion::Failed(_)));
-        ensure!(!inner.live.ingest.is_current(STREAM, SESSION));
+        assert!(matches!(result, LiveIngestCompletion::Failed(_)));
+        assert!(!inner.live.ingest.is_current(STREAM, SESSION));
         Ok(())
     }
 
-    fn ensure_lagged(inner: &Inner, bytes: u64) -> eyre::Result<()> {
-        ensure!(
+    fn assert_lagged(inner: &Inner, bytes: u64) {
+        assert!(
             matches!(
                 inner.diagnostic,
                 Some(BridgeError::Seedlink(SeedlinkError::Lagged { dropped_bytes })) if dropped_bytes == bytes
@@ -591,6 +598,5 @@ mod tests {
             "expected a loss of {bytes} bytes on screen, got {:?}",
             inner.diagnostic
         );
-        Ok(())
     }
 }

@@ -57,6 +57,7 @@ tasks:
         --lib
         {{.CLI_ARGS}}
       - task: lint:boundaries
+      - task: lint:ast
       - task: lint:py
 
   # cargo-fc reads each crate's targets from its Cargo.toml: snuffler-web-egui
@@ -67,7 +68,31 @@ tasks:
       - cargo fc lint --all-targets {{.CLI_ARGS}}
       - task: lint:boundaries
       - task: check:threads
+      - task: lint:ast
       - task: lint:py
+
+  lint:ast:
+    desc: "lint source structure with ast-grep"
+    cmds:
+      # The proto rules need the grammar sgconfig.yaml registers, which ast-grep loads only when
+      # allowed to.
+      # Without COLORFGBG, ast-grep asks the terminal for its background color and stops listening
+      # after 20 ms; a terminal that answers later leaves the raw reply in the shell's input.
+      - COLORFGBG="${COLORFGBG:-15;0}" ast-grep scan --custom-languages allow {{.CLI_ARGS}}
+
+  ast-grep:shared:check:
+    desc: "check that .ast-grep/shared holds the rule packs mise.lock pins"
+    cmds:
+      # The tool's postinstall hook rewrites the copy from the locked release.
+      - mise install --locked github:romnn/ast-grep-rules
+      - |
+        set -e
+        status=$(git status --porcelain --untracked-files=all --ignored=matching -- .ast-grep/shared)
+        if [ -n "$status" ]; then
+          echo "$status"
+          echo "commit .ast-grep/shared together with the mise.lock that pins it" >&2
+          exit 1
+        fi
 
   lint:actions:
     desc: "lint github actions"

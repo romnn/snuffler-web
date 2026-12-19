@@ -2,13 +2,11 @@
 name = "snuffler-web-proto"
 version.workspace = true
 edition.workspace = true
+authors.workspace = true
+readme.workspace = true
+repository.workspace = true
 publish = false
 build = "build/main.rs"
-
-[package.metadata.cargo-shear]
-# Only the build script's submodules (build/activity.rs and build/client.rs) use
-# these, and cargo-shear reads build/main.rs without following its `mod` items.
-ignored = ["heck", "quote"]
 
 [lints]
 workspace = true
@@ -19,6 +17,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 color-eyre = { workspace = true }
+indoc = { workspace = true }
 proc-macro2 = { workspace = true }
 prost-reflect = { workspace = true }
 quote = { workspace = true }

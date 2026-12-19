@@ -6,7 +6,7 @@ mod activity;
 use std::path::Path;
 use std::process::Command;
 
-use color_eyre::eyre::{self, OptionExt as _, ensure};
+use color_eyre::eyre::{self, OptionExt as _};
 use prost_reflect::DescriptorPool;
 
 #[test]
@@ -15,7 +15,7 @@ fn current_schema_has_valid_activity_metadata() -> eyre::Result<()> {
         include_bytes!(concat!(env!("OUT_DIR"), "/bridge-descriptors.bin")).as_slice(),
     )?;
     let operations = activity::operations(&descriptors)?;
-    ensure!(!activity::render(&operations).is_empty());
+    assert!(!activity::render(&operations).is_empty());
     Ok(())
 }
 
@@ -31,7 +31,7 @@ fn latest_wins_rejects_mutating_rpcs() -> eyre::Result<()> {
         .arg(format!("--descriptor_set_out={}", output.display()))
         .arg(root.join("tests/fixtures/latest_wins_mutation.proto"))
         .output()?;
-    ensure!(
+    assert!(
         compiled.status.success(),
         "invalid-activity fixture did not compile: {}",
         String::from_utf8_lossy(&compiled.stderr)
@@ -41,7 +41,7 @@ fn latest_wins_rejects_mutating_rpcs() -> eyre::Result<()> {
     let error = activity::operations(&descriptors)
         .err()
         .ok_or_eyre("the Rust generator accepted a mutating LATEST_WINS RPC")?;
-    ensure!(
+    assert!(
         error
             .to_string()
             .contains("LATEST_WINS requires SESSION_ACCESS_READ_ONLY")

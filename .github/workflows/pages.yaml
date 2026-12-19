@@ -98,6 +98,7 @@ jobs:
       # image (build-all.sh), not via the host emsdk.
       - uses: jdx/mise-action@v5
         with:
+          auto_update: true
           install: false
           cache: true
           env: false

@@ -257,60 +257,61 @@ pub fn parse_markers_command(line: &str) -> Option<MarkersCommand> {
     })
 }
 
-/// Where the browser keeps the command history.
-/// Snuffler writes `$HOME/.pyrocko/.snuffler_history`; `localStorage` is its counterpart
-/// for an app with no filesystem of its own.
-/// The deployment's base pathname qualifies this key when accessing storage.
-#[cfg(target_arch = "wasm32")]
-const HISTORY_KEY: &str = "command_history";
+// The browser keeps the history across reloads; a host build has nowhere to keep it.
+cfg_select! {
+    target_arch = "wasm32" => {
+        /// Where the browser keeps the command history.
+        /// Snuffler writes `$HOME/.pyrocko/.snuffler_history`; `localStorage` is its counterpart
+        /// for an app with no filesystem of its own.
+        /// The deployment's base pathname qualifies this key when accessing storage.
+        const HISTORY_KEY: &str = "command_history";
 
-#[cfg(target_arch = "wasm32")]
-fn history_storage() -> Option<web_sys::Storage> {
-    // Private-mode browsers and sandboxed frames refuse storage access; the
-    // command line still works, it just forgets between reloads.
-    web_sys::window()?.local_storage().ok().flatten()
-}
+        fn history_storage() -> Option<web_sys::Storage> {
+            // Private-mode browsers and sandboxed frames refuse storage access; the
+            // command line still works, it just forgets between reloads.
+            web_sys::window()?.local_storage().ok().flatten()
+        }
 
-#[cfg(target_arch = "wasm32")]
-fn load_history() -> Vec<String> {
-    let Some(key) = crate::deployment::browser_storage_key(HISTORY_KEY) else {
-        return Vec::new();
-    };
-    let Some(stored) = history_storage().and_then(|storage| storage.get_item(&key).ok()) else {
-        return Vec::new();
-    };
-    stored
-        .into_iter()
-        .flat_map(|text| {
-            text.lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(ToOwned::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
+        fn load_history() -> Vec<String> {
+            let Some(key) = crate::deployment::browser_storage_key(HISTORY_KEY) else {
+                return Vec::new();
+            };
+            let Some(stored) = history_storage().and_then(|storage| storage.get_item(&key).ok())
+            else {
+                return Vec::new();
+            };
+            stored
+                .into_iter()
+                .flat_map(|text| {
+                    text.lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .map(ToOwned::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        }
 
-#[cfg(target_arch = "wasm32")]
-fn save_history(history: &[String]) {
-    let Some(key) = crate::deployment::browser_storage_key(HISTORY_KEY) else {
-        return;
-    };
-    // A refused write (quota, private mode) only costs the history across reloads.
-    if let Some(storage) = history_storage()
-        && let Err(err) = storage.set_item(&key, &history.join("\n"))
-    {
-        tracing::warn!(?err, "saving the command history failed");
+        fn save_history(history: &[String]) {
+            let Some(key) = crate::deployment::browser_storage_key(HISTORY_KEY) else {
+                return;
+            };
+            // A refused write (quota, private mode) only costs the history across reloads.
+            if let Some(storage) = history_storage()
+                && let Err(err) = storage.set_item(&key, &history.join("\n"))
+            {
+                tracing::warn!(?err, "saving the command history failed");
+            }
+        }
+    }
+    _ => {
+        fn load_history() -> Vec<String> {
+            Vec::new()
+        }
+
+        fn save_history(_history: &[String]) {}
     }
 }
-
-#[cfg(not(target_arch = "wasm32"))]
-fn load_history() -> Vec<String> {
-    Vec::new()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn save_history(_history: &[String]) {}
 
 #[cfg(test)]
 mod tests {

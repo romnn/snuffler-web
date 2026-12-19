@@ -2,6 +2,9 @@
 name = "cors-proxy"
 version.workspace = true
 edition.workspace = true
+authors.workspace = true
+readme.workspace = true
+repository.workspace = true
 publish = false
 
 [lints]

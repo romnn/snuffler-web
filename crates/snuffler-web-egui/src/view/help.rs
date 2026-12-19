@@ -1,5 +1,6 @@
 //! The keyboard/mouse/command reference window ("Snuffler controls").
 
+use indoc::indoc;
 use snuffler_web_core::state::AppState;
 
 const HELP_KEY_ROWS: &[(&str, &str)] = &[
@@ -103,16 +104,25 @@ const HELP_COMMAND_ROWS: &[(&str, &str)] = &[
         "Reduce traces to those matching the given patterns; without one, show all again.",
     ),
     (
-        "hide <pattern>\nhide n|s|l|c <pattern>...\nhide empty",
+        indoc! {"
+            hide <pattern>
+            hide n|s|l|c <pattern>...
+            hide empty"},
         "Hide traces whose network, station, location, and channel IDs match a pattern. \
          'hide empty' hides the channels with no data in the visible window.",
     ),
     (
-        "unhide <pattern>\nunhide n|s|l|c <pattern>...\nunhide",
+        indoc! {"
+            unhide <pattern>
+            unhide n|s|l|c <pattern>...
+            unhide"},
         "Unhide traces previously hidden with the hide command; bare 'unhide' clears all.",
     ),
     (
-        "goto YYYY-MM[-DD[ HH[:MM[:SS[.XXX]]]]]\ngoto HH:MM[:SS[.XXX]]\ngoto <eventname>",
+        indoc! {"
+            goto YYYY-MM[-DD[ HH[:MM[:SS[.XXX]]]]]
+            goto HH:MM[:SS[.XXX]]
+            goto <eventname>"},
         "Jump to a given time or event. A bare time of day is taken on the day in view, \
          and 'today', 'yesterday' and 'now' work too.",
     ),
@@ -121,7 +131,9 @@ const HELP_COMMAND_ROWS: &[(&str, &str)] = &[
         "Show only markers of the given colour kinds (0..7); bare 'markers' hides all.",
     ),
     (
-        "scaling [ n.s.l.c ] vmin vmax\nscaling",
+        indoc! {"
+            scaling [ n.s.l.c ] vmin vmax
+            scaling"},
         "Pin amplitude scale range(s); 'nan' leaves a bound auto; 'scaling' alone clears.",
     ),
 ];

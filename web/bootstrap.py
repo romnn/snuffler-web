@@ -106,7 +106,7 @@ def import_bridge(progress: Callable[[int], None]) -> ModuleType:
         name: str,
         globals: Optional[Mapping[str, object]] = None,
         locals: Optional[Mapping[str, object]] = None,
-        fromlist: Sequence[str] = (),
+        fromlist: Optional[Sequence[str]] = (),
         level: int = 0,
     ) -> ModuleType:
         nonlocal count

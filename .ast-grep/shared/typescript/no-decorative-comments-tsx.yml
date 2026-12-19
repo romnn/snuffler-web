@@ -1,0 +1,13 @@
+id: no-decorative-comments-tsx
+language: Tsx
+severity: error
+message: "Avoid decorative comment separators — use a concise plain navigation comment instead."
+note: "Decorative punctuation adds visual noise without improving the comment's meaning."
+rule:
+  kind: comment
+  any:
+    - regex: "^//\\s*[-=~*#─━═╌╍┄┅┈┉—–]{3,}\\s*$"
+    - regex: "^//\\s*[-─━═╌╍┄┅┈┉—–]{2,}\\s+\\S"
+    - regex: "^//\\s*[-=~*#─━═╌╍┄┅┈┉—–]{3,}\\s+\\S"
+  not:
+    regex: "^//\\s*[-=~*#─━═╌╍┄┅┈┉—–]{3,}\\s+=\\s"

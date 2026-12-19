@@ -29,7 +29,7 @@ pub fn snuffler_frame_stats() -> String {
         } else {
             0.0
         };
-        format!("{{\"emaMs\":{frame_ms:.3},\"fps\":{fps:.3}}}")
+        format!(r#"{{"emaMs":{frame_ms:.3},"fps":{fps:.3}}}"#)
     })
 }
 

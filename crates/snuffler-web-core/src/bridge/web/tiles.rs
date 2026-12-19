@@ -63,14 +63,15 @@ impl Bridge {
             reason = "the bounded tile-batch counter owns this deferred browser fetch"
         )]
         spawn_local(async move {
-            let on_tile = tile_landed_callback(&bridge, keys.clone(), epoch);
-            let delivered = js_fetch_tiles(
-                urls,
-                on_tile.as_ref().unchecked_ref::<js_sys::Function>().clone(),
-            )
-            .await;
             // The callback must outlive the fetch, which calls it until it resolves.
-            drop(on_tile);
+            let delivered = {
+                let on_tile = tile_landed_callback(&bridge, keys.clone(), epoch);
+                js_fetch_tiles(
+                    urls,
+                    on_tile.as_ref().unchecked_ref::<js_sys::Function>().clone(),
+                )
+                .await
+            };
             {
                 let mut state = bridge.inner.borrow_mut();
                 let tiles = &mut state.tiles;

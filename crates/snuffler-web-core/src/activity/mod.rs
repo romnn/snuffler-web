@@ -87,10 +87,10 @@ pub enum Progress {
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum RuntimeFault {
     /// A replacement worker is starting.
-    #[error("Python is restarting")]
+    #[error("the Python runtime is restarting")]
     Restarting,
     /// Worker creation or transport failed.
-    #[error("Python runtime failed: {0}")]
+    #[error("the Python runtime failed: {0}")]
     Failed(BridgeError),
 }
 
@@ -144,7 +144,7 @@ pub enum JobError {
     #[error("submission rejected: {0}")]
     Rejected(RejectReason),
     /// The worker disappeared before this queued job dispatched.
-    #[error("Python restarted before this job dispatched")]
+    #[error("the Python runtime restarted before this job dispatched")]
     RuntimeLost,
     /// A dispatched bridge call failed.
     #[error(transparent)]

@@ -13,7 +13,7 @@ pub const MAX_FRAME_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FrameError {
     /// A v4 header advertised a packet larger than the framing bound.
-    #[error("SeedLink packet advertises {announced} bytes; framing limit is {limit} bytes")]
+    #[error("a SeedLink packet advertises {announced} bytes; framing limit is {limit} bytes")]
     Oversized {
         /// Header plus station identifier and payload.
         announced: usize,
@@ -21,7 +21,7 @@ pub enum FrameError {
         limit: usize,
     },
     /// Complete records in one WebSocket message exceed the ingest bound.
-    #[error("SeedLink message contains {actual} payload bytes; ingest limit is {limit} bytes")]
+    #[error("a SeedLink message contains {actual} payload bytes; ingest limit is {limit} bytes")]
     PayloadOversized {
         /// Payload bytes decoded from complete packets.
         actual: usize,

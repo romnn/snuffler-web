@@ -7,10 +7,10 @@
 // trait, so every `write!` below discards it.
 use std::fmt::Write as _;
 
-use accesskit::{Action, Node, NodeId, TreeUpdate};
+use accesskit::{Node, NodeId, TreeUpdate};
 use wasm_bindgen::JsValue;
 
-use crate::action_name;
+use crate::ACTION_NAMES;
 
 /// Publishes tree snapshots on the window global it was built with.
 pub(crate) struct Publisher {
@@ -64,13 +64,13 @@ fn push_node_id(id: NodeId, out: &mut String) {
 
 fn tree_to_json(update: &TreeUpdate) -> String {
     let mut out = String::new();
-    out.push_str("{\"focus\":");
+    out.push_str(r#"{"focus":"#);
     push_node_id(update.focus, &mut out);
     if let Some(tree) = update.tree.as_ref() {
-        out.push_str(",\"root\":");
+        out.push_str(r#","root":"#);
         push_node_id(tree.root, &mut out);
     }
-    out.push_str(",\"nodes\":[");
+    out.push_str(r#","nodes":["#);
     for (index, (id, node)) in update.nodes.iter().enumerate() {
         if index > 0 {
             out.push(',');
@@ -82,32 +82,32 @@ fn tree_to_json(update: &TreeUpdate) -> String {
 }
 
 fn push_node(id: NodeId, node: &Node, out: &mut String) {
-    out.push_str("{\"id\":");
+    out.push_str(r#"{"id":"#);
     push_node_id(id, out);
-    out.push_str(",\"role\":\"");
+    out.push_str(r#","role":""#);
     // `Role` has no `Display`, and its `Debug` name is exactly the variant we want.
     let _ = write!(out, "{:?}", node.role());
     out.push('"');
 
     if let Some(label) = node.label() {
-        out.push_str(",\"label\":");
+        out.push_str(r#","label":"#);
         push_json_string(label, out);
     }
     if let Some(value) = node.value() {
-        out.push_str(",\"value\":");
+        out.push_str(r#","value":"#);
         push_json_string(value, out);
     }
     if let Some(numeric) = node.numeric_value() {
-        out.push_str(",\"numericValue\":");
+        out.push_str(r#","numericValue":"#);
         out.push_str(&numeric.to_string());
     }
     if let Some(toggled) = node.toggled() {
-        out.push_str(",\"toggled\":\"");
+        out.push_str(r#","toggled":""#);
         let _ = write!(out, "{toggled:?}");
         out.push('"');
     }
     if let Some(bounds) = node.bounds() {
-        out.push_str(",\"bounds\":[");
+        out.push_str(r#","bounds":["#);
         for (index, coordinate) in [bounds.x0, bounds.y0, bounds.x1, bounds.y1]
             .into_iter()
             .enumerate()
@@ -120,27 +120,20 @@ fn push_node(id: NodeId, node: &Node, out: &mut String) {
         out.push(']');
     }
     if node.is_disabled() {
-        out.push_str(",\"disabled\":true");
+        out.push_str(r#","disabled":true"#);
     }
     if node.is_hidden() {
-        out.push_str(",\"hidden\":true");
+        out.push_str(r#","hidden":true"#);
     }
 
     // Supported actions, named from the crate-wide table that `action_from_name` reads.
-    let actions: Vec<&str> = [
-        Action::Click,
-        Action::Focus,
-        Action::Increment,
-        Action::Decrement,
-        Action::SetValue,
-        Action::ScrollIntoView,
-    ]
-    .into_iter()
-    .filter(|action| node.supports_action(*action))
-    .filter_map(action_name)
-    .collect();
+    let actions: Vec<&str> = ACTION_NAMES
+        .iter()
+        .filter(|(action, _)| node.supports_action(*action))
+        .map(|(_, name)| *name)
+        .collect();
     if !actions.is_empty() {
-        out.push_str(",\"actions\":[");
+        out.push_str(r#","actions":["#);
         for (index, name) in actions.iter().enumerate() {
             if index > 0 {
                 out.push(',');
@@ -152,7 +145,7 @@ fn push_node(id: NodeId, node: &Node, out: &mut String) {
 
     let children = node.children();
     if !children.is_empty() {
-        out.push_str(",\"children\":[");
+        out.push_str(r#","children":["#);
         for (index, child) in children.iter().enumerate() {
             if index > 0 {
                 out.push(',');
@@ -168,13 +161,13 @@ fn push_json_string(value: &str, out: &mut String) {
     out.push('"');
     for character in value.chars() {
         match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
+            '"' => out.push_str(r#"\""#),
+            '\\' => out.push_str(r"\\"),
+            '\n' => out.push_str(r"\n"),
+            '\r' => out.push_str(r"\r"),
+            '\t' => out.push_str(r"\t"),
             control if (control as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", control as u32);
+                let _ = write!(out, r"\u{:04x}", control as u32);
             }
             other => out.push(other),
         }

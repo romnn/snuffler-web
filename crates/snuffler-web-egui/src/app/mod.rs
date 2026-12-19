@@ -338,18 +338,19 @@ impl eframe::App for App {
 /// drops that command in its unhandled arm.
 /// `request_fullscreen` needs a user gesture, which the key press and the menu
 /// click both are.
-#[cfg(target_arch = "wasm32")]
+/// Host builds have no browser viewport; there the request is acknowledged and dropped.
 fn toggle_fullscreen() {
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-        return;
-    };
-    if document.fullscreen_element().is_some() {
-        document.exit_fullscreen();
-    } else if let Some(root) = document.document_element() {
-        let _ = root.request_fullscreen();
+    cfg_select! {
+        target_arch = "wasm32" => {
+            let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+                return;
+            };
+            if document.fullscreen_element().is_some() {
+                document.exit_fullscreen();
+            } else if let Some(root) = document.document_element() {
+                let _ = root.request_fullscreen();
+            }
+        }
+        _ => {}
     }
 }
-
-/// Host builds have no browser viewport; the request is acknowledged and dropped.
-#[cfg(not(target_arch = "wasm32"))]
-fn toggle_fullscreen() {}

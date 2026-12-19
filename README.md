@@ -1,5 +1,16 @@
 # snuffler-web
 
+<p align="center">
+  <a href="https://github.com/romnn/snuffler-web/actions/workflows/test.yaml"
+    ><img
+      alt="test status"
+      src="https://img.shields.io/github/actions/workflow/status/romnn/snuffler-web/test.yaml?branch=main&label=test"
+  /></a>
+  <a href="https://deps.rs/repo/github/romnn/snuffler-web"
+    ><img alt="dependency status" src="https://deps.rs/repo/github/romnn/snuffler-web/status.svg"
+  /></a>
+</p>
+
 A browser version of [Snuffler](https://pyrocko.org), pyrocko's seismic waveform inspector.
 pyrocko, numpy and scipy run unchanged, compiled to WebAssembly with
 [Pyodide](https://pyodide.org); only the user interface is new.

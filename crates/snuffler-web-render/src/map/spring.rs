@@ -124,7 +124,7 @@ pub fn ease_out(t: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use color_eyre::eyre::{self, bail, ensure};
+    use color_eyre::eyre::{self, bail};
 
     use super::Spring;
 
@@ -144,8 +144,8 @@ mod tests {
         let mut settled_after = None;
         for frame in 0..GIVE_UP_AFTER {
             let moving = spring.advance(FRAME, 1e-4);
-            ensure!(spring.value() <= 1.0, "overshot to {}", spring.value());
-            ensure!(spring.value() >= previous, "reversed at frame {frame}");
+            assert!(spring.value() <= 1.0, "overshot to {}", spring.value());
+            assert!(spring.value() >= previous, "reversed at frame {frame}");
             steps.push(spring.value() - previous);
             previous = spring.value();
             if !moving {
@@ -156,7 +156,7 @@ mod tests {
         let Some(frames) = settled_after else {
             bail!("the spring never settled")
         };
-        ensure!(
+        assert!(
             (20..90).contains(&frames),
             "settled after {frames} frames, wanted a glide of roughly a third of a second"
         );
@@ -168,13 +168,13 @@ mod tests {
             .enumerate()
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
             .map_or(0, |(frame, _)| frame);
-        ensure!(
+        assert!(
             (1..8).contains(&peak),
             "the fastest frame was {peak}, so the glide did not accelerate out of rest"
         );
         // The final frame is the sub-epsilon snap onto the target, not a step.
         let glide = steps.get(..steps.len() - 1).unwrap_or_default();
-        ensure!(
+        assert!(
             glide.iter().skip(peak).is_sorted_by(|a, b| a >= b),
             "the glide sped up again after its peak instead of easing out"
         );

@@ -1,8 +1,10 @@
 [package]
 name = "snuffler-web-egui"
 version.workspace = true
-authors = ["Roman Dahm <contact@romnn.com>"]
 edition.workspace = true
+authors.workspace = true
+readme.workspace = true
+repository.workspace = true
 publish = false
 
 [[bin]]
@@ -28,6 +30,7 @@ threads = ["dep:rayon", "dep:wasm-bindgen-rayon"]
 
 [dependencies]
 egui = { workspace = true }
+indoc = { workspace = true }
 snuffler-web-core = { path = "../snuffler-web-core", default-features = false }
 strum = { workspace = true }
 snuffler-web-render = { path = "../snuffler-web-render" }
@@ -68,8 +71,8 @@ web-sys = { version = "0.3", features = [
 ] }
 console_error_panic_hook = "0.1"
 png = "0.18"
-resvg = { version = "0.49.0", default-features = false, features = [
-    "text",
+resvg = { version = "0.51.0", default-features = false, features = [
+    "fontdb",
 ] }
 rayon = { version = "1", optional = true }
 wasm-bindgen-rayon = { version = "1", optional = true }
