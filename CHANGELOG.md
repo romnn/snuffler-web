@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking:** a dropped file larger than 32 MiB is refused, as File ▸ Open already refused it,
+  with an error that names the file. Dropping used to load such a file.
 - Dropped files load as one "Opening files" job, like files picked with File ▸ Open: it can be
   cancelled, and a file that cannot be read is named in the error even when the others load.
 - MiniSEED files whose records leave the sequence number blank load however they are opened: a
