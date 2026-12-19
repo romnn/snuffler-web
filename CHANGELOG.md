@@ -4,9 +4,9 @@
 
 - Dropped files load as one "Opening files" job, like files picked with File ▸ Open: it can be
   cancelled, and a file that cannot be read is named in the error even when the others load.
-- Picked MiniSEED files whose records leave the sequence number blank load, because every opened
-  file named `.mseed`, `.msd` or `.seed` is read as MiniSEED and `.sac` as SAC, as dropped files
-  already were.
+- MiniSEED files whose records leave the sequence number blank load however they are opened: a
+  file whose content names no format is read as MiniSEED when it is named `.mseed`, `.msd` or
+  `.seed`. A file still loads as what its content is, whatever its name.
 - A dataset bundle that replaces the session stops the watch on the files it replaced, also when
   it was dropped or picked in a browser without the File System Access API.
 - A screen reader names the STA/LTA detector's variant options "centered" and "right", in a group

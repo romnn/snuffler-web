@@ -118,27 +118,6 @@ fn acknowledge_source(file: &pb::BrowserFile) {
     );
 }
 
-/// The pyrocko format a file's extension names, or `"detect"` to sniff its content.
-///
-/// `MiniSEED` has to be named: pyrocko's sniffer rejects a record whose sequence number
-/// is blank, which some writers leave it.
-fn format_hint(name: &str) -> &'static str {
-    let extension = std::path::Path::new(name)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or("");
-    if ["mseed", "msd", "seed"]
-        .iter()
-        .any(|known| extension.eq_ignore_ascii_case(known))
-    {
-        "mseed"
-    } else if extension.eq_ignore_ascii_case("sac") {
-        "sac"
-    } else {
-        "detect"
-    }
-}
-
 /// Loads one file as a bundle or as waveforms, depending on what `bridge.js` saw.
 ///
 /// A bundle replaces the pile, so it retires the live session, but only the one that
@@ -173,7 +152,7 @@ async fn load_browser_file(
     client()
         .load_bytes(pb::LoadBytesRequest {
             name: file.name.clone(),
-            format: format_hint(&file.name).to_owned(),
+            format: "detect".to_owned(),
             append: true,
             content,
             source_id: file.source_id.clone(),

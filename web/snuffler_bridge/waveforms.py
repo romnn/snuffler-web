@@ -74,10 +74,27 @@ def make_example_scene() -> scene_pb2.SceneMeta:
     return state.scene_meta()
 
 
+# pyrocko's sniffer rejects a MiniSEED record whose sequence number is blank, which
+# some writers leave it, so a file the sniffer cannot place is read as MiniSEED when
+# its name says so.
+MSEED_SUFFIXES = (".mseed", ".msd", ".seed")
+
+
+def _resolved_format(path: str, file_format: str) -> str:
+    """The format a caller named, else the content's, else the MiniSEED its name claims."""
+    if file_format not in (None, "", "detect"):
+        return file_format
+    try:
+        return pio.detect_format(path)
+    except pio.FileLoadError:
+        if path.lower().endswith(MSEED_SUFFIXES):
+            return "mseed"
+        raise
+
+
 def load_path_traces(path: str, file_format: str) -> List[ptrace.Trace]:
     """Load waveform traces already staged in Pyodide's filesystem."""
-    resolved_format = "detect" if file_format in (None, "", "detect") else file_format
-    return _without_empty(pio.load(path, format=resolved_format))
+    return _without_empty(pio.load(path, format=_resolved_format(path, file_format)))
 
 
 def load_path_scene(path: str, file_format: str) -> scene_pb2.SceneMeta:
