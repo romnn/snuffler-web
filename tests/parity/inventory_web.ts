@@ -51,7 +51,6 @@ interface OverlayNode {
   focusable: boolean;
   dialog: string | null;
   label: string;
-  branch: string;
 }
 
 interface MenuEntry {
@@ -157,12 +156,6 @@ function readOverlay(): OverlayNode[] {
         document
           .getElementById(element.getAttribute("aria-labelledby") ?? "")
           ?.textContent?.trim() ?? "",
-      branch: (() => {
-        let ancestor = element;
-        while (ancestor.parentElement && ancestor.parentElement !== root)
-          ancestor = ancestor.parentElement;
-        return ancestor.getAttribute("data-ak") ?? "";
-      })(),
     }))
     .filter((node) => node.name.length > 0);
 }
@@ -175,21 +168,32 @@ async function snapshot(
   return { nodes, actions };
 }
 
-async function comboChoices(page: Page, id: string): Promise<string[]> {
-  const before = new Set(
-    await page
-      .locator(`${OVERLAY} > [data-ak]`)
-      .evaluateAll((elements) => elements.map((element) => element.getAttribute("data-ak")))
-  );
+// Open a combo box from the keyboard and wait for its choices.
+//
+// egui lays a popup out in an invisible first frame that the accessibility tree
+// leaves out, so the choices arrive a frame after the popup opens.
+async function openCombo(page: Page, id: string): Promise<void> {
   const combo = page.locator(`[data-ak="${id}"]`).first();
   await combo.evaluate((element) => (element as HTMLElement).focus());
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(150);
-  const choices = (await snapshot(page)).nodes
-    .filter((node) => !before.has(node.branch) && ["button", "radio", "option"].includes(node.role))
-    .map((node) => node.name);
+  await page.locator(`${OVERLAY} [role=listbox] [tabindex="0"]`).first().waitFor();
+}
+
+async function closeCombo(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(100);
+  await page.locator(`${OVERLAY} [role=listbox]`).first().waitFor({ state: "detached" });
+}
+
+// The choices a combo box offers: the entries of the list it pops up, which egui
+// places under the combo box's own window.
+async function comboChoices(page: Page, id: string): Promise<string[]> {
+  await openCombo(page, id);
+  const choices = await page
+    .locator(`${OVERLAY} [role=listbox] [aria-label][tabindex="0"]`)
+    .evaluateAll((elements) =>
+      elements.map((element) => (element.getAttribute("aria-label") ?? "").trim())
+    );
+  await closeCombo(page);
   return [...new Set(choices)];
 }
 
@@ -410,11 +414,7 @@ async function collectSnufflings(
           node.dialog === dialog.name && node.role === "combobox" && node.name === "Source type"
       );
       if (!source) throw new Error("Seismosizer source choice missing");
-      await page
-        .locator(`[data-ak="${source.id}"]`)
-        .evaluate((element) => (element as HTMLElement).focus());
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(100);
+      await openCombo(page, source.id);
       await activate(page, plan.source);
       nodes = (await snapshot(page)).nodes;
     }
