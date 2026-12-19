@@ -240,7 +240,7 @@ impl App {
             let deltat_range = self.session.scene_deltat_range();
             let fps = self.frame_stats_shown_fps;
             let previous_theme = self.session.state.wiggle_theme;
-            egui::Panel::bottom("controls").show(ui, |ui| {
+            egui::Panel::bottom("controls").show_inside(ui, |ui| {
                 controls::show(
                     ui,
                     &mut self.session.state,
@@ -256,7 +256,7 @@ impl App {
         self.show_marker_info_panel(ui);
         let central = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ui, |ui| {
+            .show_inside(ui, |ui| {
                 let epoch = self.session.bridge.view_epoch();
                 let view = self.session.bridge.view();
                 waveform::show(

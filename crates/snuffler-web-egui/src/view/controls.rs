@@ -275,8 +275,9 @@ fn control_row(
         // Painting straight to the canvas leaves egui with an interactive area and
         // no idea what is in it, so the accessibility tree gets an unnamed control
         // and the text field and slider beside it have no label to borrow either.
-        label_response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), label));
+        label_response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), label)
+        });
         let value_response = ui.add_sized(
             [VALUE_WIDTH_PX, row_height],
             egui::TextEdit::singleline(value)
@@ -395,7 +396,7 @@ fn trace_display_button(ui: &mut egui::Ui, state: &mut AppState) {
             }
         }
     };
-    let icon_id = egui::IdSalt::new("trace-display-icon");
+    let icon_id = ui.make_persistent_id("trace-display-icon");
     let response = ui
         .add_enabled_ui(enabled, |ui| {
             let output = egui::Button::new((
@@ -448,7 +449,7 @@ fn trace_display_button(ui: &mut egui::Ui, state: &mut AppState) {
         .inner;
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
-            egui::Role::Button,
+            egui::WidgetType::Button,
             response.enabled(),
             format!("Trace display: {label}"),
         )
