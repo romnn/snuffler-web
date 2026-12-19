@@ -208,17 +208,18 @@ impl App {
         }
     }
 
-    fn load_dropped_files(&self, ctx: &egui::Context) {
+    fn load_dropped_files(&mut self, ctx: &egui::Context) {
         for file in ctx.input(|input| input.raw.dropped_files.clone()) {
-            let name = match file.path().to_string_lossy() {
-                name if name.is_empty() => "dropped".to_owned(),
-                name => name.into_owned(),
+            let Some(bytes) = &file.bytes else {
+                continue;
+            };
+            let name = if file.name.is_empty() {
+                "dropped".to_owned()
+            } else {
+                file.name
             };
             let format = guess_format(&name);
-            let _submission = self
-                .session
-                .bridge
-                .load_dropped_file(name, format, async move { file.bytes_async().await });
+            let _submission = self.session.bridge.load_file(name, bytes.to_vec(), format);
         }
     }
 
