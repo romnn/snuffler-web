@@ -127,7 +127,7 @@ tracing-opentelemetry = "0.34"
 tracing-subscriber = "0.3"
 url = "2"
 
-# Fork of emilk/egui at 0.34.3 (branch `web-accesskit`), adding the web-side
+# Fork of emilk/egui at 0.34.3 (branch `web-accesskit-0.34`), adding the web-side
 # AccessKit hook eframe's web backend is missing: upstream destructures
 # `platform_output.accesskit_update` into `_` with the comment "not currently
 # implemented", so the tree egui already builds never leaves the runner.
