@@ -15,7 +15,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Page } from "playwright";
+import { type Locator, type Page } from "playwright";
 
 import {
   appUrl,
@@ -79,8 +79,17 @@ async function boot(page: Page): Promise<void> {
   await waitForAppReady(page);
 }
 
+// Press a proxy with a DOM click, as `closeWebMenu` does, rather than a pointer click.
+// The Markers window stays open for the whole run and its title bar covers the lower
+// half of the menu bar.
+// A menu opens over that window, but its proxies sit inside the menu bar's, which the
+// overlay stacks below the window's, so a pointer press there lands on the window.
+async function press(target: Locator): Promise<void> {
+  await target.first().evaluate((element) => (element as HTMLElement).click());
+}
+
 async function openMenu(page: Page, menu: string): Promise<void> {
-  await page.getByRole("button", { name: menu, exact: true }).first().click();
+  await press(page.getByRole("button", { name: menu, exact: true }));
   await page.waitForTimeout(400);
 }
 
@@ -141,13 +150,11 @@ async function setFilter(page: Page, field: string, value: number): Promise<void
 async function applyStep(page: Page, step: PlanStep): Promise<void> {
   if (step.action === "menu") {
     await openMenu(page, step.menu!);
-    await page
-      .getByRole("checkbox", { name: step.item!, exact: true })
-      .first()
-      .click()
-      .catch(async () => {
-        await page.getByRole("button", { name: step.item!, exact: true }).first().click();
-      });
+    await press(
+      page
+        .getByRole("checkbox", { name: step.item!, exact: true })
+        .or(page.getByRole("button", { name: step.item!, exact: true }))
+    );
     await page.waitForTimeout(400);
     await closeWebMenu(page, step.menu!, step.item!);
     return;
