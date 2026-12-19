@@ -1,6 +1,6 @@
 //! Snuffler's keyboard commands on the waveform canvas.
 
-use egui::{InputState, Key};
+use egui::{Event, Key, Modifiers};
 use snuffler_web_core::bridge::ViewTrack;
 use snuffler_web_core::markers::PHASE_KEYS;
 use snuffler_web_core::state::{AppState, PickingState, ScalingGroup, SortMode};
@@ -90,39 +90,87 @@ pub(super) fn handle_keyboard(
         rows_shown: state.visible_track_count(tracks.len()),
     };
     ui.input(|input| {
+        let keys = Presses {
+            events: &input.events,
+        };
         // Qt dispatches its letter commands on the typed text, so a Ctrl, Cmd or
         // Alt chord produces a control character and matches nothing
         // (pile_viewer.py:2225); its accelerators are separate QActions.
-        // Same split here: the accelerators first, single-key commands only when no
-        // chord modifier is down, so Ctrl+P is not the previous-marker key.
-        if input.modifiers.ctrl || input.modifiers.command || input.modifiers.alt {
-            file_accelerators(input, state);
+        // Same split here: a chord only reaches the accelerators and a bare key only
+        // the single-key commands, so Ctrl+P is not the previous-marker key.
+        file_accelerators(&keys, state);
+        if s_chord(&keys, state) {
             return;
         }
-        if s_chord(input, state) {
-            return;
-        }
-        view_keys(input, state, tracks.len(), &frame);
-        marker_keys(input, state, tracks, &frame);
-        app_keys(input, state);
+        view_keys(&keys, state, tracks.len(), &frame);
+        marker_keys(&keys, state, tracks, &frame);
+        app_keys(&keys, state);
     });
+}
+
+/// One frame's key presses, each read with the modifiers it was pressed with.
+///
+/// The frame's modifier state can disagree with a press: a key event from a focused
+/// accessibility proxy carries its modifiers without a `ModifiersChanged` beside it,
+/// and a release can arrive before the frame is drawn.
+struct Presses<'a> {
+    events: &'a [Event],
+}
+
+impl Presses<'_> {
+    /// The modifiers of every press of `key` this frame, key repeats included.
+    fn of(&self, key: Key) -> impl Iterator<Item = Modifiers> + '_ {
+        self.events.iter().filter_map(move |event| match event {
+            Event::Key {
+                key: pressed_key,
+                pressed: true,
+                modifiers,
+                ..
+            } if *pressed_key == key => Some(*modifiers),
+            _ => None,
+        })
+    }
+
+    /// Whether `key` was pressed without Ctrl, Cmd or Alt, with or without Shift.
+    fn bare(&self, key: Key) -> bool {
+        self.of(key).any(|modifiers| !is_chord(modifiers))
+    }
+
+    /// Whether `key` was pressed with Shift alone.
+    fn shifted(&self, key: Key) -> bool {
+        self.of(key)
+            .any(|modifiers| modifiers.shift && !is_chord(modifiers))
+    }
+
+    /// Whether any key was pressed without Ctrl, Cmd or Alt.
+    fn any_bare(&self) -> bool {
+        self.events.iter().any(|event| {
+            matches!(event, Event::Key { pressed: true, modifiers, .. } if !is_chord(*modifiers))
+        })
+    }
+}
+
+/// Whether a press with `modifiers` is a chord rather than a typed key.
+fn is_chord(modifiers: Modifiers) -> bool {
+    modifiers.ctrl || modifiers.command || modifiers.alt
 }
 
 /// Snuffler's File accelerators (`pile_viewer.py:874-921`).
 ///
 /// Ctrl+O and Ctrl+S shadow browser chords, deliberately: egui consumes the handled
 /// key, and snuffler muscle memory outweighs the host's Open-file and Save-page here.
-fn file_accelerators(input: &InputState, state: &mut AppState) {
-    if !(input.modifiers.ctrl || input.modifiers.command) || input.modifiers.alt {
-        return;
-    }
-    if input.key_pressed(Key::O) {
+fn file_accelerators(keys: &Presses<'_>, state: &mut AppState) {
+    let accelerator = |key| {
+        keys.of(key)
+            .find(|modifiers| (modifiers.ctrl || modifiers.command) && !modifiers.alt)
+    };
+    if accelerator(Key::O).is_some() {
         state.open_files_requested = true;
     }
-    if input.key_pressed(Key::S) {
-        state.save_markers_requested = Some(input.modifiers.shift);
+    if let Some(modifiers) = accelerator(Key::S) {
+        state.save_markers_requested = Some(modifiers.shift);
     }
-    if input.key_pressed(Key::E) {
+    if accelerator(Key::E).is_some() {
         state.export_image_requested = true;
     }
 }
@@ -133,30 +181,26 @@ fn file_accelerators(input: &InputState, state: &mut AppState) {
 /// A bare `s` arms the chord, and the next keypress completes or cancels it,
 /// whatever it is: a Qt sequence swallows its second key the same way.
 /// Returns whether the chord took this frame's keys.
-fn s_chord(input: &InputState, state: &mut AppState) -> bool {
+fn s_chord(keys: &Presses<'_>, state: &mut AppState) -> bool {
     if state.pending_s_chord {
-        let any_key_pressed = input
-            .events
-            .iter()
-            .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }));
-        if !any_key_pressed {
+        if !keys.any_bare() {
             return true;
         }
         state.pending_s_chord = false;
-        if input.key_pressed(Key::I) {
+        if keys.bare(Key::I) {
             state.scaling_group = ScalingGroup::Individual;
-        } else if input.key_pressed(Key::C) {
+        } else if keys.bare(Key::C) {
             state.scaling_group = ScalingGroup::Common;
-        } else if input.key_pressed(Key::S) {
+        } else if keys.bare(Key::S) {
             state.scaling_group = ScalingGroup::PerStation;
-        } else if input.key_pressed(Key::N) {
+        } else if keys.bare(Key::N) {
             state.sort = SortMode::Name;
-        } else if input.key_pressed(Key::D) {
+        } else if keys.bare(Key::D) {
             state.sort = SortMode::Distance;
         }
         return true;
     }
-    if input.key_pressed(Key::S) && !shifted(input, Key::S) {
+    if keys.bare(Key::S) && !keys.shifted(Key::S) {
         state.pending_s_chord = true;
         return true;
     }
@@ -171,7 +215,7 @@ fn s_chord(input: &InputState, state: &mut AppState) -> bool {
 /// Qt's sliders decline those keys (`QSliderNoWheel.keyPressEvent`), so the viewer
 /// sees them.
 /// Here the widget keeps them while it has focus.
-fn view_keys(input: &InputState, state: &mut AppState, track_count: usize, frame: &FrameStart<'_>) {
+fn view_keys(keys: &Presses<'_>, state: &mut AppState, track_count: usize, frame: &FrameStart<'_>) {
     let FrameStart {
         widget_focused,
         duration,
@@ -185,16 +229,16 @@ fn view_keys(input: &InputState, state: &mut AppState, track_count: usize, frame
     // Snuffler binds `f` (View ▸ Fullscreen).
     // Its `q`/`x` Close pair is deliberately not bound: a page cannot close a tab
     // it did not open, and an inert key is worse than an absent one.
-    if input.key_pressed(Key::F) {
+    if keys.bare(Key::F) {
         state.fullscreen_toggle_requested = true;
     }
 
     // Time paging
-    if input.key_pressed(Key::Space) && !widget_focused {
+    if keys.bare(Key::Space) && !widget_focused {
         state.tmin += duration;
         state.tmax += duration;
     }
-    if input.key_pressed(Key::B) {
+    if keys.bare(Key::B) {
         state.tmin -= duration;
         state.tmax -= duration;
     }
@@ -202,24 +246,22 @@ fn view_keys(input: &InputState, state: &mut AppState, track_count: usize, frame
     // Track zoom: + shows one track more, - one less, = resets to the initial count.
     // Plus is Shift+Equals on most layouts, so accept either for "more".
     // Bare Equals (no shift) resets the preferred count.
-    if input.key_pressed(Key::Plus)
-        || (input.key_pressed(Key::Equals) && shifted(input, Key::Equals))
-    {
+    if keys.bare(Key::Plus) || (keys.bare(Key::Equals) && keys.shifted(Key::Equals)) {
         state.tracks_per_page = Some(rows_shown + 1.0);
     }
-    if input.key_pressed(Key::Minus) && !shifted(input, Key::Minus) {
+    if keys.bare(Key::Minus) && !keys.shifted(Key::Minus) {
         state.tracks_per_page = Some((rows_shown - 1.0).max(1.0));
     }
     // Shift+Minus is `_`, snuffler's Demean toggle (its menu shortcut).
-    if input.key_pressed(Key::Minus) && shifted(input, Key::Minus) {
+    if keys.bare(Key::Minus) && keys.shifted(Key::Minus) {
         state.demean = !state.demean;
     }
-    if input.key_pressed(Key::Equals) && !shifted(input, Key::Equals) {
+    if keys.bare(Key::Equals) && !keys.shifted(Key::Equals) {
         state.tracks_per_page = None;
     }
 
     // Track paging
-    if input.key_pressed(Key::PageDown) {
+    if keys.bare(Key::PageDown) {
         #[expect(
             clippy::cast_precision_loss,
             reason = "a track count is far below f32's exact integer range"
@@ -227,14 +269,14 @@ fn view_keys(input: &InputState, state: &mut AppState, track_count: usize, frame
         let max_scroll = (track_count as f32 - rows_shown).max(0.0);
         state.track_scroll = (state.track_scroll + rows_shown).min(max_scroll);
     }
-    if input.key_pressed(Key::PageUp) {
+    if keys.bare(Key::PageUp) {
         state.track_scroll = (state.track_scroll - rows_shown).max(0.0);
     }
 }
 
 /// Marker selection, navigation and editing.
 fn marker_keys(
-    input: &InputState,
+    keys: &Presses<'_>,
     state: &mut AppState,
     tracks: &[ViewTrack],
     frame: &FrameStart<'_>,
@@ -252,15 +294,15 @@ fn marker_keys(
         ..
     } = *frame.context;
 
-    if input.key_pressed(Key::Backspace) || input.key_pressed(Key::Delete) {
+    if keys.bare(Key::Backspace) || keys.bare(Key::Delete) {
         state.remove_selected_markers();
     }
 
     // Selection navigation (snuffler keyPressEvent, pile_viewer.py:2258-2368)
-    if input.key_pressed(Key::Tab) {
+    if keys.bare(Key::Tab) {
         marker_edits::cycle_selection(
             state,
-            !shifted(input, Key::Tab),
+            !keys.shifted(Key::Tab),
             tracks,
             rows_shown,
             scene_range,
@@ -268,26 +310,26 @@ fn marker_keys(
         );
     }
     // Shift+N and Shift+P step through events only.
-    if input.key_pressed(Key::N) {
-        marker_edits::select_relative(state, true, shifted(input, Key::N));
+    if keys.bare(Key::N) {
+        marker_edits::select_relative(state, true, keys.shifted(Key::N));
     }
-    if input.key_pressed(Key::P) {
-        marker_edits::select_relative(state, false, shifted(input, Key::P));
+    if keys.bare(Key::P) {
+        marker_edits::select_relative(state, false, keys.shifted(Key::P));
     }
-    if input.key_pressed(Key::A) {
-        marker_edits::select_all(state, shifted(input, Key::A));
+    if keys.bare(Key::A) {
+        marker_edits::select_all(state, keys.shifted(Key::A));
     }
-    if input.key_pressed(Key::D) {
+    if keys.bare(Key::D) {
         deselect_all(state);
     }
     // Shift+G fits the selection tightly.
-    if input.key_pressed(Key::G) {
-        marker_edits::go_to_selection(state, shifted(input, Key::G), scene_range, deltatmin);
+    if keys.bare(Key::G) {
+        marker_edits::go_to_selection(state, keys.shifted(Key::G), scene_range, deltatmin);
     }
 
     // Active event
-    if input.key_pressed(Key::E) {
-        if shifted(input, Key::E) {
+    if keys.bare(Key::E) {
+        if keys.shifted(Key::E) {
             marker_edits::deactivate_events(state);
         } else {
             marker_edits::activate_selected_event(state);
@@ -296,28 +338,23 @@ fn marker_keys(
 
     // First-motion polarity on the floating pick or the selected phase picks
     // (pile_viewer.py:2233-2251)
-    if input.key_pressed(Key::ArrowUp) && !widget_focused {
-        marker_edits::set_polarity(state, true, shifted(input, Key::ArrowUp));
+    if keys.bare(Key::ArrowUp) && !widget_focused {
+        marker_edits::set_polarity(state, true, keys.shifted(Key::ArrowUp));
     }
-    if input.key_pressed(Key::ArrowDown) && !widget_focused {
-        marker_edits::set_polarity(state, false, shifted(input, Key::ArrowDown));
+    if keys.bare(Key::ArrowDown) && !widget_focused {
+        marker_edits::set_polarity(state, false, keys.shifted(Key::ArrowDown));
     }
 
     // Nudge the selected picks by exactly one screen pixel of time, as snuffler
     // quantises it (pile_viewer.py:2533); Shift moves ten.
-    if (input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowRight)) && !widget_focused
-    {
-        let direction = if input.key_pressed(Key::ArrowLeft) {
-            -1.0
-        } else {
-            1.0
-        };
+    if (keys.bare(Key::ArrowLeft) || keys.bare(Key::ArrowRight)) && !widget_focused {
+        let direction = if keys.bare(Key::ArrowLeft) { -1.0 } else { 1.0 };
         let key = if direction < 0.0 {
             Key::ArrowLeft
         } else {
             Key::ArrowRight
         };
-        let pixels = if shifted(input, key) { 10.0 } else { 1.0 };
+        let pixels = if keys.shifted(key) { 10.0 } else { 1.0 };
         marker_edits::nudge_selected(
             state,
             direction * pixels * duration / f64::from(canvas_width.max(1.0)),
@@ -328,7 +365,7 @@ fn marker_keys(
     // in-progress pick and exits the mode (`take()` discards the floating pick).
     // `start_picking` deselects everything on entry, so nothing but the floating
     // pick can be acted on, and a fresh pick is always kind 0.
-    if input.key_pressed(Key::Escape) && state.picking.take().is_none() {
+    if keys.bare(Key::Escape) && state.picking.take().is_none() {
         deselect_all(state);
         state.picking = Some(PickingState {
             batch_mode: true,
@@ -338,58 +375,44 @@ fn marker_keys(
 
     // Marker kind and phase
     for (kind, key) in (0_u8..).zip(KIND_KEYS) {
-        if input.key_pressed(key) {
+        if keys.bare(key) {
             marker_edits::set_kind(state, kind);
         }
     }
     for (key, phase) in PHASE_NAME_KEYS.into_iter().zip(PHASE_KEYS) {
-        if input.key_pressed(key) {
+        if keys.bare(key) {
             marker_edits::set_phase(state, phase);
         }
     }
-    if input.key_pressed(Key::F10) {
+    if keys.bare(Key::F10) {
         marker_edits::clear_phase(state);
     }
 }
 
 /// Keys that open windows or reload.
-fn app_keys(input: &InputState, state: &mut AppState) {
-    if input.key_pressed(Key::M) {
+fn app_keys(keys: &Presses<'_>, state: &mut AppState) {
+    if keys.bare(Key::M) {
         state.show_marker_editor = !state.show_marker_editor;
     }
-    if input.key_pressed(Key::C) {
+    if keys.bare(Key::C) {
         state.show_controls = !state.show_controls;
     }
     // `r` reloads modified files from disk, and Shift+R reloads the Python
     // snufflings.
     // The App consumes the flags, since keyboard handlers may not touch the bridge.
-    if input.key_pressed(Key::R) {
-        if shifted(input, Key::R) {
+    if keys.bare(Key::R) {
+        if keys.shifted(Key::R) {
             state.reload_snufflings_requested = true;
         } else {
             state.reload_files_requested = true;
         }
     }
-    if input.key_pressed(Key::Questionmark)
-        || (input.key_pressed(Key::Slash) && shifted(input, Key::Slash))
-    {
+    if keys.bare(Key::Questionmark) || (keys.bare(Key::Slash) && keys.shifted(Key::Slash)) {
         state.show_help = true;
     }
     // ':' is Shift+Semicolon on most layouts; egui reports either depending on
     // whether the browser gave it a logical or a physical key.
-    if input.key_pressed(Key::Colon)
-        || (input.key_pressed(Key::Semicolon) && shifted(input, Key::Semicolon))
-    {
+    if keys.bare(Key::Colon) || (keys.bare(Key::Semicolon) && keys.shifted(Key::Semicolon)) {
         state.command.show();
     }
-}
-
-/// Reads Shift from the press itself; a release can arrive before the frame is drawn.
-fn shifted(input: &InputState, key: Key) -> bool {
-    input.events.iter().any(|event| {
-        matches!(event,
-            egui::Event::Key { key: pressed_key, pressed: true, modifiers, .. }
-                if *pressed_key == key && modifiers.shift
-        )
-    })
 }

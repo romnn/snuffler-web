@@ -539,6 +539,32 @@ async function checkKeyboard(page: Page): Promise<void> {
     (await sliderValue()) !== sliderBefore,
     `stayed at ${sliderBefore}`
   );
+
+  // A proxy's key event carries its modifiers without the canvas ever seeing Ctrl go
+  // down, and on a Cyrillic layout the logical key has no egui name, so only the
+  // physical KeyE says which key it is. Ctrl+E must export rather than run bare `e`.
+  // The anchor-download fallback stands in for the save picker headless cannot accept.
+  await page.evaluate(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { configurable: true, value: undefined });
+  });
+  await page.$eval(`${OVERLAY} [role=slider]`, (element) => (element as HTMLElement).focus());
+  const chordDownload = page
+    .waitForEvent("download", { timeout: 60_000 })
+    .then((download) => download.suggestedFilename())
+    .catch(() => "");
+  await page.$eval(`${OVERLAY} [role=slider]`, (element) => {
+    for (const type of ["keydown", "keyup"]) {
+      element.dispatchEvent(
+        new KeyboardEvent(type, { key: "у", code: "KeyE", ctrlKey: true, bubbles: true })
+      );
+    }
+  });
+  const chordFile = await chordDownload;
+  check(
+    "a Ctrl chord on a focused proxy runs its accelerator on a non-Latin layout",
+    chordFile.endsWith(".png"),
+    chordFile || "no image download"
+  );
 }
 
 async function checkResize(page: Page): Promise<void> {
