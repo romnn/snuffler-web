@@ -32,7 +32,7 @@ metrics = ["web-sys/Performance"]
 tree-json = []
 
 [dependencies]
-accesskit = "0.24"
+accesskit = "0.25"
 rustc-hash = { version = "2.1.3", default-features = false, features = ["std"] }
 thiserror.workspace = true
 

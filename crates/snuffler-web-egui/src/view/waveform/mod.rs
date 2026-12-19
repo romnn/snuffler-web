@@ -239,7 +239,7 @@ fn publish_annotations(
             Sense::hover(),
         )
         .widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("Epicentre: {text}"))
+            egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Epicentre: {text}"))
         });
     }
 
@@ -260,7 +260,7 @@ fn publish_annotations(
                 )
                 .widget_info(|| {
                     egui::WidgetInfo::labeled(
-                        egui::WidgetType::Label,
+                        egui::Role::Label,
                         true,
                         format!("Station location: {} · {text}", track.label),
                     )

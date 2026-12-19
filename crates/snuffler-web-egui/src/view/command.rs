@@ -24,10 +24,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut AppState) -> bool {
         return false;
     }
     // Stable, so the input keeps its focus and selection across frames.
-    let id = egui::Id::new("snuffler.command_input");
+    let id = egui::Id::unique("snuffler.command_input");
     let mut submitted = false;
 
-    egui::Panel::top("command").show_inside(ui, |ui| {
+    egui::Panel::top("command").show(ui, |ui| {
         // Bound to the open command line rather than to the focused input:
         // egui surrenders focus on Escape before any widget runs, so an input
         // that asked "do I have the keyboard?" here would already have lost it

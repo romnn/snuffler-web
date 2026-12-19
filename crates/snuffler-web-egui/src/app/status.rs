@@ -19,7 +19,7 @@ impl App {
         ctx: &egui::Context,
         total_tracks: usize,
     ) {
-        egui::Panel::top("menu").show_inside(ui, |ui| {
+        egui::Panel::top("menu").show(ui, |ui| {
             // Truncation keeps progress messages from changing the row height.
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             ui.horizontal(|ui| {
@@ -185,7 +185,7 @@ impl App {
     /// A permanent row below the time axis keeps marker hovers from moving the tracks.
     pub(super) fn show_marker_info_panel(&self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        egui::Panel::bottom("marker_info").show_inside(ui, |ui| {
+        egui::Panel::bottom("marker_info").show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             ui.horizontal(|ui| {
                 ui.set_min_height(ui.text_style_height(&egui::TextStyle::Body));
