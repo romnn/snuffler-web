@@ -16,17 +16,22 @@ use resvg::{tiny_skia, usvg};
     reason = "the target pixel size is validated finite and >= 1 before the cast"
 )]
 pub fn rasterize_svg(svg: &str, width: f32, height: f32, scale: f32) -> Option<Vec<u8>> {
-    let mut options = usvg::Options {
+    let options = usvg::Options {
         font_family: "Geist".to_owned(),
         ..usvg::Options::default()
     };
-    {
-        let database = options.fontdb_mut();
+    let fonts = usvg::FontdbResolver::new(|| {
+        let mut database = usvg::fontdb::Database::new();
         database.load_font_data(crate::fonts::REGULAR.to_vec());
         database.load_font_data(crate::fonts::BOLD.to_vec());
         database.set_sans_serif_family("Geist");
-    }
-    let tree = usvg::Tree::from_str(svg, &options).ok()?;
+        database
+    });
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..usvg::Resolvers::default()
+    };
+    let tree = usvg::Tree::from_str(svg, &options, &resolvers).ok()?;
 
     let pixel_width = (width * scale).round();
     let pixel_height = (height * scale).round();

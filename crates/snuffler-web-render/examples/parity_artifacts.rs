@@ -125,17 +125,22 @@ fn approximate_text_size(text: &str, size: f32) -> Vec2 {
 }
 
 fn rasterize_svg(svg: &str) -> eyre::Result<Vec<u8>> {
-    let mut options = usvg::Options {
+    let options = usvg::Options {
         font_family: "Geist".to_owned(),
         ..usvg::Options::default()
     };
-    {
-        let database = options.fontdb_mut();
+    let fonts = usvg::FontdbResolver::new(|| {
+        let mut database = usvg::fontdb::Database::new();
         database.load_font_data(GEIST_REGULAR.to_vec());
         database.load_font_data(GEIST_BOLD.to_vec());
         database.set_sans_serif_family("Geist");
-    }
-    let tree = usvg::Tree::from_str(svg, &options).wrap_err("parse rendered SVG")?;
+        database
+    });
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..usvg::Resolvers::default()
+    };
+    let tree = usvg::Tree::from_str(svg, &options, &resolvers).wrap_err("parse rendered SVG")?;
     let width = (WIDTH * EXPORT_SCALE).round();
     let height = (HEIGHT * EXPORT_SCALE).round();
 
