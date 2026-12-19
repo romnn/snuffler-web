@@ -292,11 +292,13 @@ function controlsFrom(nodes: OverlayNode[]): Record<string, unknown>[] {
   const seen = new Set<string>();
   for (const node of nodes) {
     if (node.role === "radiogroup") {
+      const choices = nodes.filter((other) => other.group === node.id && other.role === "radio");
+      if (choices.length === 0) throw new Error(`radio group ${node.name} holds no radio buttons`);
       seen.add(node.name);
       controls.push({
         name: node.name,
         role: "choice",
-        choices: nodes.filter((other) => other.group === node.id).map((choice) => choice.name),
+        choices: choices.map((choice) => choice.name),
       });
       continue;
     }

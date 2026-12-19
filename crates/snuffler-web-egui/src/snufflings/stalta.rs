@@ -39,8 +39,8 @@ pub fn panel(
         ui.scope_builder(
             egui::UiBuilder::new().accessibility_role(egui::Role::RadioGroup),
             |ui| {
-                ui.selectable_value(&mut config.centered_variant, true, "centered");
-                ui.selectable_value(&mut config.centered_variant, false, "right");
+                ui.radio_value(&mut config.centered_variant, true, "centered");
+                ui.radio_value(&mut config.centered_variant, false, "right");
             },
         )
         .response
