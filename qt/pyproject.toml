@@ -32,7 +32,7 @@ default-groups = []
 # Keep it equal to `min-age` in the repository's cooldown.toml.
 # `cooldown --sync` writes that window only to the root uv.toml, and uv stops
 # looking for configuration at this project's own pyproject.toml.
-exclude-newer = "14 days"
+exclude-newer = "7 days"
 
 [tool.uv.sources]
 pyrocko = { path = "../sources/pyrocko", editable = true }
