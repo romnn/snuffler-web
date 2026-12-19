@@ -272,7 +272,8 @@ task test:parity -- demo-bandpass-zoom # one scenario
 task test:parity -- decon-freq-limits  # just the property grid
 task test:parity:bridge                # the bridge's snuffling tests alone
 
-bunx playwright install chromium       # tiers 2 and 3 drive the Chromium the lockfile's Playwright expects
+bun install --frozen-lockfile                   # the Playwright bun.lock pins
+bunx --no-install playwright install chromium  # tiers 2 and 3 drive the Chromium it expects
 task serve &                           # tiers 2 and 3 need the app served
 task test:parity:inventory
 task test:parity:scenarios
