@@ -1,5 +1,5 @@
-//! Files the browser reads for the user: picked and dropped waveform files, picked
-//! directories, the watched-file reload, and the single files a metadata picker returns.
+//! Files the browser reads for the user: picked waveform files and directories, the
+//! watched-file reload, and the single files a metadata picker returns.
 //!
 //! `bridge.js` hands files over a page at a time.
 //! A load is one ledger flow whose children are the per-file `LoadBytes` or
@@ -396,34 +396,6 @@ impl Bridge {
             move |flow| async move {
                 let page =
                     decode_browser_file_page(js_open_files().await, "open_files", "opening files")?;
-                run_file_load(inner, flow, page, SourceLoadMode::Append, fence).await
-            },
-        )
-    }
-
-    /// Append files dropped on the frontend, as one load like [`Self::open_files`].
-    ///
-    /// Dropping counts as picking the pile's source before the files are read, as for
-    /// [`Self::open_files`].
-    pub fn open_dropped_files(&self, files: Vec<web_sys::File>) -> Submission {
-        let fence = {
-            let mut state = self.inner.borrow_mut();
-            state.choose_source();
-            state.live_session_fence()
-        };
-        let inner = self.inner.clone();
-        submit_flow_with_outcome(
-            self.inner.clone(),
-            self.repaint.clone(),
-            Operation::OpenSelectedFiles,
-            Some("dropped files".to_owned()),
-            Vec::new(),
-            move |flow| async move {
-                let page = decode_browser_file_page(
-                    js_open_dropped_files(files).await,
-                    "open_dropped_files",
-                    "reading dropped files",
-                )?;
                 run_file_load(inner, flow, page, SourceLoadMode::Append, fence).await
             },
         )

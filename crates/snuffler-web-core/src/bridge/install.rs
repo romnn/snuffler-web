@@ -28,6 +28,11 @@ impl Inner {
         self.clear_view();
     }
 
+    pub(super) fn install_waveform_result(&mut self, result: pb::LoadBytesResult) {
+        self.diagnostic = None;
+        self.install_waveform_content(result);
+    }
+
     /// Installs loaded waveforms without settling the diagnostic, for a file load that
     /// settles it once at its end ([`Self::finish_file_load`]).
     pub(super) fn install_waveform_content(&mut self, mut result: pb::LoadBytesResult) {

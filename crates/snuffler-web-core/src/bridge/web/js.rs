@@ -66,11 +66,6 @@ extern "C" {
     #[wasm_bindgen(js_name = openFiles, catch)]
     pub(super) async fn js_open_files() -> Result<JsValue, JsValue>;
 
-    #[wasm_bindgen(js_name = openDroppedFiles, catch)]
-    pub(super) async fn js_open_dropped_files(
-        files: Vec<web_sys::File>,
-    ) -> Result<JsValue, JsValue>;
-
     #[wasm_bindgen(js_name = openDirectory, catch)]
     pub(super) async fn js_open_directory() -> Result<JsValue, JsValue>;
 

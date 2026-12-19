@@ -150,7 +150,7 @@ impl From<&LocalOperation> for OperationActivity {
 /// `.proto`.
 /// The enum listing and the match arms are both generated from this one table, so the two
 /// cannot drift.
-const LOCAL_OPERATIONS: [LocalOperation; 8] = [
+const LOCAL_OPERATIONS: [LocalOperation; 9] = [
     LocalOperation {
         name: "ReloadSnufflings",
         label: "Reloading snufflings",
@@ -224,6 +224,16 @@ const LOCAL_OPERATIONS: [LocalOperation; 8] = [
     LocalOperation {
         name: "SerializeMarkers",
         label: "Serializing markers",
+        lane: Lane::Local,
+        policy: Policy::Queue,
+        secondary_feedback: false,
+        cancellation: CancellationCapability::NotSupported,
+        may_update_markers: false,
+        exclusive_across_lanes: false,
+    },
+    LocalOperation {
+        name: "ReadDroppedFile",
+        label: "Reading a dropped file",
         lane: Lane::Local,
         policy: Policy::Queue,
         secondary_feedback: false,

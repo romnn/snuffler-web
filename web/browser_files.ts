@@ -258,11 +258,6 @@ export async function openFiles() {
   return await startFileLoad(fileSources(files));
 }
 
-// Files dropped on the app, read like picked snapshots.
-export async function openDroppedFiles(files: File[]) {
-  return await startFileLoad(fileSources(files));
-}
-
 // Recursively load every file under a picked directory (snuffler's "Open waveform
 // directory").
 // No extension filter: snuffler hands every file to format detection, which is

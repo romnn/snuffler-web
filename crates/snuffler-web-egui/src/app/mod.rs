@@ -209,17 +209,16 @@ impl App {
     }
 
     fn load_dropped_files(&self, ctx: &egui::Context) {
-        // Every file eframe's web runner drops carries its browser file.
-        let files: Vec<web_sys::File> = ctx.input(|input| {
-            input
-                .raw
-                .dropped_files
-                .iter()
-                .filter_map(|file| file.web_file().cloned())
-                .collect()
-        });
-        if !files.is_empty() {
-            let _submission = self.session.bridge.open_dropped_files(files);
+        for file in ctx.input(|input| input.raw.dropped_files.clone()) {
+            let name = match file.path().to_string_lossy() {
+                name if name.is_empty() => "dropped".to_owned(),
+                name => name.into_owned(),
+            };
+            let format = guess_format(&name);
+            let _submission = self
+                .session
+                .bridge
+                .load_dropped_file(name, format, async move { file.bytes_async().await });
         }
     }
 
@@ -271,6 +270,24 @@ impl App {
             });
         self.last_waveform_rect = central.response.rect;
         central.inner.context_menu(|ui| self.main_menus(ui));
+    }
+}
+
+/// The pyrocko format name for a dropped file, from its extension.
+fn guess_format(name: &str) -> String {
+    let extension = std::path::Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("");
+    if extension.eq_ignore_ascii_case("mseed")
+        || extension.eq_ignore_ascii_case("msd")
+        || extension.eq_ignore_ascii_case("seed")
+    {
+        "mseed".into()
+    } else if extension.eq_ignore_ascii_case("sac") {
+        "sac".into()
+    } else {
+        "detect".into()
     }
 }
 
