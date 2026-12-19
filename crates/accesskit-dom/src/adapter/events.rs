@@ -152,7 +152,6 @@ fn on_key(handler: &SharedHandler, event: web_sys::Event, pressed: bool) {
     }
     let key_event = KeyEvent {
         key: event.key(),
-        code: event.code(),
         repeat: event.repeat(),
         alt: event.alt_key(),
         ctrl: event.ctrl_key(),
