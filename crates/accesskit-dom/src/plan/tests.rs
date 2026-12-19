@@ -113,6 +113,45 @@ fn an_explicit_labelled_by_relation_outranks_the_controls_own_label() -> eyre::R
     Ok(())
 }
 
+/// A container the toolkit labels, such as a radio group named by the caption beside its
+/// options, is linked to that caption as a control would be.
+#[test]
+fn an_explicit_labelled_by_relation_names_a_container() -> eyre::Result<()> {
+    let root = with_children(Role::Window, &[1, 2]);
+    let caption = label_at(
+        "Variant",
+        Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 60.0,
+            y1: 20.0,
+        },
+    );
+    let mut group = with_children(Role::RadioGroup, &[3]);
+    group.set_bounds(Rect {
+        x0: 70.0,
+        y0: 0.0,
+        x1: 200.0,
+        y1: 20.0,
+    });
+    group.push_labelled_by(NodeId(1));
+    let mut option = Node::new(Role::Button);
+    option.set_label("centered");
+    option.set_bounds(Rect {
+        x0: 70.0,
+        y0: 0.0,
+        x1: 130.0,
+        y1: 20.0,
+    });
+
+    let update = update_of(vec![(0, root), (1, caption), (2, group), (3, option)], 0);
+    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+
+    assert_eq!(plan_for(&plans, 2)?.proxy.labelled_by, Some(1));
+    assert_eq!(plan_for(&plans, 3)?.proxy.labelled_by, None);
+    Ok(())
+}
+
 /// A nameless control is linked to the text immediately to its left on the same row.
 #[test]
 fn borrows_the_label_beside_a_control() -> eyre::Result<()> {
