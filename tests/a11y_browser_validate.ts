@@ -672,14 +672,17 @@ async function checkProjectionCost(page: Page): Promise<void> {
   check("a pass stays well inside the frame budget", perPass < 2000, `${perPass.toFixed(1)}us`);
 }
 
-async function checkEifelMarkerBounds(page: Page): Promise<void> {
-  console.log("\neifel marker bounds");
-  if (FULL_MARKER_BUDGET) {
-    await page.route("**/snuffler_bridge/service.py", async (route) => {
-      const response = await route.fetch();
-      // Test-only markers keep fewer than 2000 visible, exercising indexed painting
-      // rather than the dense-marker overload shortcut at the full 20000-marker budget.
-      const fixture = `
+// Raises the Eifel bundle's markers to the full 20,000-marker budget.
+//
+// A route has to be in place before the app starts its workers: enabling interception
+// waits for every worker to acknowledge disabling its cache, and wasm-bindgen-rayon's
+// idle workers wait in `Atomics.wait`, so they never answer and `page.route` never returns.
+async function installFullMarkerBudget(page: Page): Promise<void> {
+  await page.route("**/snuffler_bridge/service.py", async (route) => {
+    const response = await route.fetch();
+    // Test-only markers keep fewer than 2000 visible, exercising indexed painting
+    // rather than the dense-marker overload shortcut at the full 20000-marker budget.
+    const fixture = `
 _budget_load_bundle = BridgeServicer.load_bundle
 async def _test_budget_load_bundle(self, request, data):
     result = await _budget_load_bundle(self, request, data)
@@ -696,9 +699,12 @@ async def _test_budget_load_bundle(self, request, data):
     return result
 BridgeServicer.load_bundle = _test_budget_load_bundle
 `;
-      await route.fulfill({ response, body: (await response.text()) + fixture });
-    });
-  }
+    await route.fulfill({ response, body: (await response.text()) + fixture });
+  });
+}
+
+async function checkEifelMarkerBounds(page: Page): Promise<void> {
+  console.log("\neifel marker bounds");
   await page.setViewportSize({ width: 1200, height: 781 });
   await boot(page, { a11y: "pointer", example: "eifel" });
   await page.getByText("Ready · 1061 traces").first().waitFor({ timeout: TIMEOUT_MS });
@@ -1130,6 +1136,7 @@ async function main(): Promise<void> {
 
   try {
     console.log(`a11y: ${BASE_URL}`);
+    if (FULL_MARKER_BUDGET) await installFullMarkerBudget(page);
     await boot(page);
     await checkStructure(page);
     await checkBorrowedNames(page);
