@@ -10,10 +10,22 @@ use crate::plan::{Plan, Viewport};
 /// that want to correlate the DOM with the published tree.
 pub(super) const NODE_ID_ATTRIBUTE: &str = "data-ak";
 
-/// Styles every proxy shares: invisible, but still in the accessibility tree.
-const BASE_STYLE: &str = "position:fixed;margin:0;padding:0;border:0;background:transparent;\
-                          color:transparent;font:inherit;overflow:hidden;white-space:nowrap;\
-                          opacity:0;";
+/// Styles every proxy shares: nothing painted, but still in the accessibility tree.
+const BASE_STYLE: &str = "margin:0;padding:0;border:0;background:transparent;color:transparent;\
+                          font:inherit;white-space:nowrap;";
+
+/// A leaf sits in viewport coordinates, and stacks by its own `z-index` in the overlay's one
+/// stacking context.
+const LEAF_STYLE: &str = "position:fixed;overflow:hidden;opacity:0;";
+
+/// A container is placed relative to its parent and opens no stacking context, either of
+/// which `position:fixed` and `opacity` would, so the leaves inside it still stack against
+/// every other leaf.
+/// It paints nothing, so it needs no `opacity` to stay invisible.
+const CONTAINER_STYLE: &str = "position:absolute;overflow:visible;";
+
+/// The `z-index` range one painted layer spans.
+const LAYER_Z_SPAN: f64 = 10_000.0;
 
 /// The proxy's DOM `id`, prefixed by the overlay's so two adapters on one page stay disjoint.
 fn proxy_element_id(overlay_id: &str, node_id: u64) -> String {
@@ -29,31 +41,54 @@ pub(super) fn place(element: &HtmlElement, plan: &Plan<'_>, viewport: &Viewport)
     } else {
         "pointer-events:none;"
     };
+    let kind_style = if plan.proxy.is_container() {
+        CONTAINER_STYLE
+    } else {
+        LEAF_STYLE
+    };
 
     let Some(bounds) = plan.node.bounds() else {
-        // Keep a boundless node in the tree but sized to nothing, not parked over the origin.
+        // Keep a boundless node in the tree but sized to nothing, at its parent's origin.
         set_attribute(
             element,
             "style",
-            &format!("{BASE_STYLE}{pointer_events}width:0;height:0;"),
+            &format!("{BASE_STYLE}{kind_style}{pointer_events}left:0;top:0;width:0;height:0;"),
         );
         return;
     };
 
     let scale = viewport.css_px_per_point;
-    let left_css_px = viewport.left_css_px + bounds.x0 * scale;
-    let top_css_px = viewport.top_css_px + bounds.y0 * scale;
     let width_css_px = ((bounds.x1 - bounds.x0) * scale).max(0.0);
     let height_css_px = ((bounds.y1 - bounds.y0) * scale).max(0.0);
-    // Smaller proxies stack above larger ones, because some toolkits send nodes in hash order
-    // and paint order alone would decide overlap arbitrarily.
-    let z_index = (10_000.0 - width_css_px * height_css_px / 1_000.0).clamp(1.0, 10_000.0);
+    // A container's parent is a container, or the overlay at the viewport's origin.
+    let (left_css_px, top_css_px) = match plan.parent_origin {
+        Some(origin) if plan.proxy.is_container() => (
+            (bounds.x0 - origin.x) * scale,
+            (bounds.y0 - origin.y) * scale,
+        ),
+        _ => (
+            viewport.left_css_px + bounds.x0 * scale,
+            viewport.top_css_px + bounds.y0 * scale,
+        ),
+    };
+    let stacking = if plan.proxy.is_container() {
+        String::new()
+    } else {
+        // A later layer stacks above an earlier one, and within a layer a smaller proxy
+        // stacks above a larger one, because some toolkits send nodes in hash order and
+        // tree order alone would decide overlap arbitrarily.
+        let size_term =
+            (LAYER_Z_SPAN - width_css_px * height_css_px / 1_000.0).clamp(1.0, LAYER_Z_SPAN - 1.0);
+        let z_index = f64::from(plan.layer_rank) * LAYER_Z_SPAN + size_term;
+        format!("z-index:{z_index:.0};")
+    };
     set_attribute(
         element,
         "style",
         &format!(
-            "{BASE_STYLE}{pointer_events}left:{left_css_px:.1}px;top:{top_css_px:.1}px;\
-             width:{width_css_px:.1}px;height:{height_css_px:.1}px;z-index:{z_index:.0};"
+            "{BASE_STYLE}{kind_style}{pointer_events}left:{left_css_px:.1}px;\
+             top:{top_css_px:.1}px;width:{width_css_px:.1}px;height:{height_css_px:.1}px;\
+             {stacking}"
         ),
     );
 }

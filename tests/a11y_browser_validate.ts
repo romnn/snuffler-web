@@ -129,7 +129,7 @@ async function boot(page: Page, params: Record<string, string> = {}): Promise<vo
 
 // Geometry invariants.
 //
-// The overlay itself has no box: proxies are `position: fixed` in viewport
+// The overlay itself has no box: controls are `position: fixed` in viewport
 // coordinates, so nesting them for semantics cannot move them.
 // What has to hold is about the proxies.
 // Each one lands inside the canvas it mirrors, and each one that takes pointer
@@ -335,6 +335,39 @@ async function checkPointerMode(page: Page): Promise<void> {
   );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
+  await checkMenuOverWindow(page);
+}
+
+// A menu is painted above a window it overlaps, so its entries must take the pointer there,
+// although the toolkit nests the menu under the menu bar the window covers.
+async function checkMenuOverWindow(page: Page): Promise<void> {
+  const markers = page.getByRole("dialog", { name: "Markers" });
+  await page.getByRole("button", { name: "Snufflings" }).click();
+  await page.getByRole("checkbox", { name: "Markers" }).click();
+  await markers.waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("button", { name: "Open files…" }).waitFor();
+  const coveredEntries = await page.$$eval(`${OVERLAY} [role=menu] [tabindex="0"]`, (entries) =>
+    entries
+      .filter((entry) => {
+        const rect = entry.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2
+        );
+        return hit !== entry;
+      })
+      .map((entry) => entry.getAttribute("aria-label") || entry.textContent)
+  );
+  check(
+    "a menu's entries take the pointer over a window",
+    coveredEntries.length === 0,
+    coveredEntries.join(", ")
+  );
+  await page.keyboard.press("Escape");
+  await markers.getByRole("button", { name: "Close window" }).click();
+  await markers.waitFor({ state: "hidden" });
 }
 
 async function checkTraceDisplayShortcut(page: Page): Promise<void> {

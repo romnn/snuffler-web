@@ -66,7 +66,15 @@ impl Plan<'_> {
     /// Hash of everything that ends up in the element's `style` attribute: what `place` writes.
     pub(crate) fn geometry_signature(&self, viewport: &Viewport) -> u64 {
         let mut hasher = FxHasher::default();
-        self.proxy.is_hit_testable.hash(&mut hasher);
+        (self.proxy.is_hit_testable, self.proxy.is_container()).hash(&mut hasher);
+        // A container is placed relative to its parent, and a leaf stacks by its layer.
+        if self.proxy.is_container() {
+            self.parent_origin
+                .map(|origin| [origin.x, origin.y].map(f64::to_bits))
+                .hash(&mut hasher);
+        } else {
+            self.layer_rank.hash(&mut hasher);
+        }
         [
             viewport.left_css_px,
             viewport.top_css_px,
