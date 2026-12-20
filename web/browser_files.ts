@@ -263,6 +263,15 @@ export async function openDroppedFiles(files: File[]) {
   return await startFileLoad(fileSources(files));
 }
 
+// Whether a file is a bundle small enough to load, which replaces the session.
+// Only the zip header is read, so a dropped bundle's load can supersede the running
+// job while it still queues.
+export async function isLoadableBundle(file: File): Promise<boolean> {
+  if (file.size > FILE_PAGE_MAX_BYTES) return false;
+  const header = await file.slice(0, ZIP_MAGIC.length).arrayBuffer();
+  return isZip(new Uint8Array(header));
+}
+
 // Recursively load every file under a picked directory (snuffler's "Open waveform
 // directory").
 // No extension filter: snuffler hands every file to format detection, which is

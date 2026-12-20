@@ -222,7 +222,9 @@ async function checkInterrupt(page: Page): Promise<void> {
   console.log("ok   cancellation interrupts bytecode in the real Python worker");
 }
 
-async function checkCompositeCancellation(page: Page): Promise<void> {
+// Opens a directory of 65 one-record files whose walk pauses before the last file, past
+// the first 64-file page, until the probe's releaseDirectory is called.
+async function openGatedDirectory(page: Page): Promise<void> {
   const waveform = await readFile(
     new URL(
       "../examples/sumatra-2004-12-26-m9.1-surface-waves/sumatra-2004-12-26-m9.1-surface-waves.mseed",
@@ -237,6 +239,7 @@ async function checkCompositeCancellation(page: Page): Promise<void> {
   const record = waveform.subarray(0, 2 ** waveform[blockette + 6]);
   await page.evaluate((content) => {
     const probe = window.__activityProbe;
+    probe.directoryWaiting = false;
     const gate = new Promise<void>((resolve) => {
       probe.releaseDirectory = resolve;
     });
@@ -265,11 +268,39 @@ async function checkCompositeCancellation(page: Page): Promise<void> {
   await activate(page, "File");
   await activate(page, "Open waveform directory…");
   await page.waitForFunction(() => window.__activityProbe.directoryWaiting === true);
+}
+
+async function checkCompositeCancellation(page: Page): Promise<void> {
+  await openGatedDirectory(page);
   await activate(page, "Cancel");
   await page.evaluate(() => window.__activityProbe.releaseDirectory?.());
   await page.getByText(/Opening directory stopped: [1-9]\d* committed/).waitFor();
   await waitForAppReady(page);
   console.log("ok   cancelling a composite load retains its committed prefix and reports Stopped");
+}
+
+async function checkDroppedBundleSupersedes(page: Page): Promise<void> {
+  await openGatedDirectory(page);
+  const before = await page.evaluate(() => window.__activityProbe.requests.length);
+  await page.evaluate(async () => {
+    const response = await fetch(
+      new URL("assets/examples/sumatra-2004-12-26-m9.1-surface-waves.zip", document.baseURI)
+    );
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([await response.blob()], "dropped-bundle.zip"));
+    document
+      .getElementById("the_canvas_id")
+      ?.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await page.getByText(/^Cancelling Opening directory/).waitFor({ timeout: 30_000 });
+  await page.evaluate(() => window.__activityProbe.releaseDirectory?.());
+  await waitForAppReady(page);
+  const methods = (await page.evaluate(() => window.__activityProbe.requests))
+    .slice(before)
+    .map((request) => request.method);
+  assert.ok(!methods.some((method) => method.endsWith("/LoadBytes")));
+  assert.ok(methods.some((method) => method.endsWith("/LoadBundle")));
+  console.log("ok   a dropped bundle supersedes the running directory load");
 }
 
 async function checkFigures(page: Page): Promise<void> {
@@ -417,6 +448,7 @@ try {
   console.log("ok   a transient view failure recovers and clears its error");
   await checkInterrupt(page);
   await checkCompositeCancellation(page);
+  await checkDroppedBundleSupersedes(page);
   await checkFigures(page);
   await checkWorkerDeath(page);
   console.log("all real-worker activity checks passed");

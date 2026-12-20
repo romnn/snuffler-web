@@ -39,6 +39,7 @@ export {
   acknowledgeSources,
   cancelFileLoad,
   clearOpenSources,
+  isLoadableBundle,
   loadEvents,
   loadMarkers,
   loadStations,
