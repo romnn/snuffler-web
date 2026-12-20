@@ -641,9 +641,9 @@ async function checkProjectionCost(page: Page): Promise<void> {
 
 // Raises the Eifel bundle's markers to the full 20,000-marker budget.
 //
-// A route has to be in place before the app starts its workers: Playwright enables
-// interception in every worker, and wasm-bindgen-rayon's idle workers wait in
-// `Atomics.wait`, so they never answer and `page.route` never returns.
+// A route has to be in place before the app starts its workers: enabling interception
+// waits for every worker to acknowledge disabling its cache, and wasm-bindgen-rayon's
+// idle workers wait in `Atomics.wait`, so they never answer and `page.route` never returns.
 async function installFullMarkerBudget(page: Page): Promise<void> {
   await page.route("**/snuffler_bridge/service.py", async (route) => {
     const response = await route.fetch();
