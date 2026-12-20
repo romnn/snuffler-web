@@ -78,7 +78,7 @@ pub(super) fn place(element: &HtmlElement, plan: &Plan<'_>, viewport: &Viewport)
         // stacks above a larger one, because some toolkits send nodes in hash order and
         // tree order alone would decide overlap arbitrarily.
         let size_term =
-            (LAYER_Z_SPAN - width_css_px * height_css_px / 1_000.0).clamp(1.0, LAYER_Z_SPAN - 1.0);
+            (LAYER_Z_SPAN - width_css_px * height_css_px / 1_000.0).clamp(1.0, LAYER_Z_SPAN);
         let z_index = f64::from(plan.layer_rank) * LAYER_Z_SPAN + size_term;
         format!("z-index:{z_index:.0};")
     };

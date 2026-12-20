@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 use accesskit::{NodeId, TreeUpdate};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
+use wasm_bindgen::JsCast as _;
 use wasm_bindgen::prelude::Closure;
 use web_sys::{Document, HtmlCanvasElement, HtmlElement};
 
@@ -312,6 +313,12 @@ impl Adapter {
     /// The plans arrive depth-first, so a cursor per parent visits each parent's children in
     /// order, and only elements actually out of place are moved.
     fn arrange_proxies(&self, plans: &[Plan<'_>]) {
+        // Moving an element out of its parent blurs the proxy it holds, so the focus is put
+        // back once everything is in place.
+        let focused = self
+            .document
+            .active_element()
+            .filter(|element| self.overlay.contains(Some(element)));
         let mut next_child_index: FxHashMap<Option<u64>, u32> = FxHashMap::default();
         for plan in plans {
             let Some(element) = self
@@ -341,6 +348,13 @@ impl Adapter {
                 continue;
             }
             *child_index += 1;
+        }
+        if let Some(focused) = focused
+            && self.document.active_element().as_ref() != Some(&focused)
+            && let Some(element) = focused.dyn_ref::<HtmlElement>()
+            && element.focus().is_err()
+        {
+            log::warn!("accesskit-dom: could not restore focus after moving proxies");
         }
     }
 
