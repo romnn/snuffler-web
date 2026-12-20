@@ -71,8 +71,8 @@ extern "C" {
         files: Vec<web_sys::File>,
     ) -> Result<JsValue, JsValue>;
 
-    #[wasm_bindgen(js_name = isLoneBundle, catch)]
-    pub(super) async fn js_is_lone_bundle(files: Vec<web_sys::File>) -> Result<bool, JsValue>;
+    #[wasm_bindgen(js_name = isLoadableBundle, catch)]
+    pub(super) async fn js_is_loadable_bundle(file: web_sys::File) -> Result<bool, JsValue>;
 
     #[wasm_bindgen(js_name = openDirectory, catch)]
     pub(super) async fn js_open_directory() -> Result<JsValue, JsValue>;

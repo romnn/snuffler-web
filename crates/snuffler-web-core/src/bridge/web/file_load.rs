@@ -391,14 +391,20 @@ impl Bridge {
     /// data it replaces.
     /// A drop needs no picker, so the header is read while the load still queues.
     pub fn open_dropped_files(&self, files: Vec<web_sys::File>) -> Submission {
+        let lone_file = match files.as_slice() {
+            [file] => Some(file.clone()),
+            _ => None,
+        };
         let submission = self.append_browser_files(
             Operation::OpenSelectedFiles,
             "dropped files",
-            js_open_dropped_files(files.clone()),
+            js_open_dropped_files(files),
             "open_dropped_files",
             "reading dropped files",
         );
-        if let Submission::Accepted(handle) = submission {
+        if let Submission::Accepted(handle) = submission
+            && let Some(file) = lone_file
+        {
             let inner = self.inner.clone();
             #[expect(
                 clippy::disallowed_methods,
@@ -406,12 +412,12 @@ impl Bridge {
             )]
             spawn_local(async move {
                 // A file that cannot be read fails in the load itself, with its reason.
-                let is_lone_bundle = js_is_lone_bundle(files).await.unwrap_or(false);
+                let is_bundle = js_is_loadable_bundle(file).await.unwrap_or(false);
                 let is_queued = matches!(
                     inner.borrow().activity.get(handle).map(JobRecord::state),
                     Some(JobState::Queued)
                 );
-                if is_lone_bundle && is_queued {
+                if is_bundle && is_queued {
                     cancel_superseded_jobs(&inner, handle);
                 }
             });
