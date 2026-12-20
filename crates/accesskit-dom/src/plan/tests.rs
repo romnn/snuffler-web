@@ -55,7 +55,7 @@ fn a_control_hit_tests_only_where_pointer_proxies_are_asked_for() -> eyre::Resul
     });
     let update = update_of(vec![(0, root), (1, slider)], 0);
 
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
     let proxy = &plan_for(&plans, 1)?.proxy;
     assert!(
         proxy.is_interactive,
@@ -68,6 +68,7 @@ fn a_control_hit_tests_only_where_pointer_proxies_are_asked_for() -> eyre::Resul
 
     let plans = plan_tree(
         &update,
+        &[],
         CANVAS_AREA_POINTS,
         &Options {
             pointer_proxies: true,
@@ -107,7 +108,7 @@ fn an_explicit_labelled_by_relation_outranks_the_controls_own_label() -> eyre::R
     );
 
     let update = update_of(vec![(0, root), (1, combo), (2, caption)], 0);
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     assert_eq!(plan_for(&plans, 1)?.proxy.labelled_by, Some(2));
     Ok(())
@@ -145,7 +146,7 @@ fn an_explicit_labelled_by_relation_names_a_container() -> eyre::Result<()> {
     });
 
     let update = update_of(vec![(0, root), (1, caption), (2, group), (3, option)], 0);
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     assert_eq!(plan_for(&plans, 2)?.proxy.labelled_by, Some(1));
     assert_eq!(plan_for(&plans, 3)?.proxy.labelled_by, None);
@@ -168,7 +169,7 @@ fn a_popup_mounts_beside_its_opener() -> eyre::Result<()> {
         vec![(0, root), (1, bar), (2, opener), (3, menu), (4, item)],
         0,
     );
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     assert_eq!(plan_for(&plans, 3)?.projected_parent, Some(1));
     assert_eq!(plan_for(&plans, 4)?.projected_parent, Some(3));
@@ -183,6 +184,100 @@ fn a_popup_mounts_beside_its_opener() -> eyre::Result<()> {
             .is_some_and(|parent| controls.contains(&parent))),
         "a control holds another proxy"
     );
+    Ok(())
+}
+
+/// A popup's controls stack with the popup's own layer, not with the layer of the opener the
+/// toolkit parents it under, so they rise above a window painted between the two.
+#[test]
+fn a_control_stacks_with_the_layer_it_is_painted_in() -> eyre::Result<()> {
+    let root = with_children(Role::Window, &[1, 5]);
+    let bar = with_children(Role::MenuBar, &[2]);
+    let mut opener = with_children(Role::Button, &[3]);
+    opener.set_label("File");
+    let menu = with_children(Role::Menu, &[4]);
+    let mut item = Node::new(Role::MenuItem);
+    item.set_label("Open…");
+    let window = with_children(Role::Window, &[6]);
+    let mut close = Node::new(Role::Button);
+    close.set_label("Close window");
+
+    let update = update_of(
+        vec![
+            (0, root),
+            (1, bar),
+            (2, opener),
+            (3, menu),
+            (4, item),
+            (5, window),
+            (6, close),
+        ],
+        0,
+    );
+    // Painted back to front: the window, then the menu; 99 is no longer in the tree.
+    let layers = [NodeId(99), NodeId(5), NodeId(3)];
+    let plans = plan_tree(&update, &layers, CANVAS_AREA_POINTS, &Options::default());
+
+    assert_eq!(
+        plan_for(&plans, 2)?.layer_rank,
+        0,
+        "the menu bar is in no layer"
+    );
+    assert_eq!(plan_for(&plans, 6)?.layer_rank, 1);
+    assert_eq!(plan_for(&plans, 4)?.layer_rank, 2);
+    assert_eq!(
+        plan_for(&plans, 4)?.projected_parent,
+        Some(3),
+        "the popup still mounts beside its opener"
+    );
+    Ok(())
+}
+
+/// Only a container holds its children: a text proxy's own text would replace them.
+#[test]
+fn a_text_proxy_holds_no_children() -> eyre::Result<()> {
+    let root = with_children(Role::Window, &[1]);
+    let group = with_children(Role::Group, &[2]);
+    let mut caption = with_children(Role::Label, &[3]);
+    caption.set_value("Gain");
+    let mut button = Node::new(Role::Button);
+    button.set_label("Reset");
+
+    let update = update_of(vec![(0, root), (1, group), (2, caption), (3, button)], 0);
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
+
+    assert_eq!(plan_for(&plans, 3)?.projected_parent, Some(1));
+    Ok(())
+}
+
+/// A container is placed relative to the nearest container with a box, since a boundless one
+/// sits at its own parent's origin.
+#[test]
+fn a_container_is_placed_relative_to_its_parents_box() -> eyre::Result<()> {
+    let root = with_children(Role::Window, &[1]);
+    let mut outer = with_children(Role::Group, &[2]);
+    outer.set_bounds(Rect {
+        x0: 10.0,
+        y0: 20.0,
+        x1: 300.0,
+        y1: 200.0,
+    });
+    let boundless = with_children(Role::Group, &[3]);
+    let mut inner = Node::new(Role::Group);
+    inner.set_bounds(Rect {
+        x0: 50.0,
+        y0: 60.0,
+        x1: 100.0,
+        y1: 100.0,
+    });
+
+    let update = update_of(vec![(0, root), (1, outer), (2, boundless), (3, inner)], 0);
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
+
+    assert_eq!(plan_for(&plans, 1)?.parent_origin, None);
+    let origin = Some(accesskit::Point { x: 10.0, y: 20.0 });
+    assert_eq!(plan_for(&plans, 2)?.parent_origin, origin);
+    assert_eq!(plan_for(&plans, 3)?.parent_origin, origin);
     Ok(())
 }
 
@@ -208,7 +303,7 @@ fn borrows_the_label_beside_a_control() -> eyre::Result<()> {
     });
 
     let update = update_of(vec![(0, root), (1, label), (2, field)], 0);
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     assert_eq!(plan_for(&plans, 2)?.proxy.labelled_by, Some(1));
     Ok(())
@@ -236,7 +331,7 @@ fn does_not_borrow_across_rows() -> eyre::Result<()> {
     });
 
     let update = update_of(vec![(0, root), (1, label), (2, field)], 0);
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     assert_eq!(plan_for(&plans, 2)?.proxy.labelled_by, None);
     Ok(())
@@ -259,7 +354,7 @@ fn containers_stay_anonymous() -> eyre::Result<()> {
     );
 
     let update = update_of(vec![(0, root), (1, group), (2, label)], 0);
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     let group = plan_for(&plans, 1)?;
     assert_eq!(group.proxy.name, "");
@@ -283,7 +378,7 @@ fn hoists_children_of_hidden_nodes() -> eyre::Result<()> {
     button.set_label("Ok");
 
     let update = update_of(vec![(0, root), (1, pane), (2, button)], 0);
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     assert!(find(&plans, 1).is_none());
     // The root stands for the overlay, so the hoisted button lands at top level.
@@ -307,7 +402,7 @@ fn oversized_clickables_become_regions() -> eyre::Result<()> {
     });
 
     let update = update_of(vec![(0, root), (1, waveform)], 0);
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
 
     let region = plan_for(&plans, 1)?;
     assert!(!region.proxy.is_hit_testable);
@@ -318,7 +413,7 @@ fn oversized_clickables_become_regions() -> eyre::Result<()> {
         pointer_proxies: true,
         ..Options::default()
     };
-    let plans = plan_tree(&update, CANVAS_AREA_POINTS, &with_pointer_proxies);
+    let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &with_pointer_proxies);
     assert!(!plan_for(&plans, 1)?.proxy.is_hit_testable);
 
     // Demotion also swaps the element type: a `<button>` would stay focusable and clickable
@@ -355,7 +450,7 @@ fn signatures_separate_description_from_geometry() -> eyre::Result<()> {
     let signatures = |value: f64, x0: f64| {
         let root = with_children(Role::Window, &[1]);
         let update = update_of(vec![(0, root), (1, slider(value, x0))], 0);
-        let plans = plan_tree(&update, CANVAS_AREA_POINTS, &Options::default());
+        let plans = plan_tree(&update, &[], CANVAS_AREA_POINTS, &Options::default());
         let plan = plan_for(&plans, 1)?;
         eyre::Ok((
             plan.description_signature(),

@@ -10,7 +10,7 @@ mod signature;
 #[cfg(test)]
 mod tests;
 
-use accesskit::{Node, TreeUpdate};
+use accesskit::{Node, NodeId, Point, TreeUpdate};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub(crate) use self::proxy::Proxy;
@@ -38,12 +38,28 @@ pub(crate) struct Plan<'a> {
     pub node_id: u64,
     /// Nearest projected ancestor; `None` means the overlay itself.
     pub projected_parent: Option<u64>,
+    /// Where the projected parent's box starts, in tree coordinates; `None` for the overlay.
+    ///
+    /// A container is placed relative to it.
+    pub parent_origin: Option<Point>,
+    /// Position of the node's painted layer among the layers present, 0 below them all.
+    pub layer_rank: u32,
     pub node: &'a Node,
     pub proxy: Proxy<'a>,
 }
 
+/// What a node inherits from its ancestors: where it mounts, and the layer it is painted in.
+#[derive(Clone, Copy)]
+struct Ancestry {
+    projected_parent: Option<u64>,
+    parent_origin: Option<Point>,
+    layer_rank: u32,
+}
+
 /// The [`Options`] the walk needs, resolved once per pass.
 pub(crate) struct Policy {
+    /// Rank of each node that roots a painted layer, counting from 1 at the back.
+    pub layer_ranks: FxHashMap<u64, u32>,
     /// Area (in tree coordinates) at which a clickable node becomes a region.
     pub region_area_points: f64,
     /// Whether a control proxy is the browser's hit target; see [`Options::pointer_proxies`].
@@ -52,9 +68,12 @@ pub(crate) struct Policy {
 
 /// Walks the tree the toolkit sent, deciding what each node becomes.
 ///
+/// `layers` lists the nodes rooting each painted layer, back to front; see
+/// [`crate::Adapter::update`].
 /// The plans come out depth-first, in the toolkit's own child order.
 pub(crate) fn plan_tree<'a>(
     update: &'a TreeUpdate,
+    layers: &[NodeId],
     canvas_area_points: f64,
     options: &Options,
 ) -> Vec<Plan<'a>> {
@@ -66,7 +85,16 @@ pub(crate) fn plan_tree<'a>(
         return Vec::new();
     };
 
+    // Ranks count only the layers in this tree, so ones egui still remembers but no longer
+    // shows take up no room.
+    let layer_ranks = layers
+        .iter()
+        .filter(|layer| nodes_by_id.contains_key(&layer.0))
+        .zip(1..)
+        .map(|(layer, rank)| (layer.0, rank))
+        .collect();
     let policy = Policy {
+        layer_ranks,
         region_area_points: canvas_area_points * options.region_area_fraction,
         pointer_proxies: options.pointer_proxies,
     };
@@ -75,9 +103,14 @@ pub(crate) fn plan_tree<'a>(
     visited.insert(root_id);
 
     // The root stands for the overlay itself, so its children start at the top.
+    let top = Ancestry {
+        projected_parent: None,
+        parent_origin: None,
+        layer_rank: 0,
+    };
     walk_children(
         root_node,
-        None,
+        top,
         &nodes_by_id,
         &mut visited,
         &policy,
@@ -92,7 +125,7 @@ pub(crate) fn plan_tree<'a>(
 /// Plans every not-yet-visited child of `parent_node`, depth-first.
 fn walk_children<'a>(
     parent_node: &'a Node,
-    projected_parent: Option<u64>,
+    ancestry: Ancestry,
     nodes_by_id: &NodesById<'a>,
     visited: &mut FxHashSet<u64>,
     policy: &Policy,
@@ -106,34 +139,35 @@ fn walk_children<'a>(
         let Some(node) = nodes_by_id.get(&node_id).copied() else {
             continue;
         };
-        let projected_parent_of_children = match Proxy::for_node(node, nodes_by_id, policy) {
-            Some(proxy) => {
-                // A control is a leaf in the DOM, since HTML lets no interactive element hold
-                // another: a popup the toolkit parents under the button that opened it mounts
-                // beside that button instead of inside it.
-                let children_parent = if proxy.is_interactive {
-                    projected_parent
-                } else {
-                    Some(node_id)
-                };
-                plans.push(Plan {
-                    node_id,
-                    projected_parent,
-                    node,
-                    proxy,
-                });
-                children_parent
-            }
-            // An unprojected node's children are hoisted to the nearest projected ancestor.
-            None => projected_parent,
+        // The layer follows the toolkit's tree, wherever the proxies mount.
+        let layer_rank = policy
+            .layer_ranks
+            .get(&node_id)
+            .copied()
+            .unwrap_or(ancestry.layer_rank);
+        let mut children_ancestry = Ancestry {
+            layer_rank,
+            ..ancestry
         };
-        walk_children(
-            node,
-            projected_parent_of_children,
-            nodes_by_id,
-            visited,
-            policy,
-            plans,
-        );
+        if let Some(proxy) = Proxy::for_node(node, nodes_by_id, policy) {
+            // Only a container holds its children; a popup the toolkit parents under the
+            // button that opened it mounts beside that button instead of inside it.
+            if proxy.is_container() {
+                children_ancestry.projected_parent = Some(node_id);
+                if let Some(bounds) = node.bounds() {
+                    children_ancestry.parent_origin = Some(bounds.origin());
+                }
+            }
+            plans.push(Plan {
+                node_id,
+                projected_parent: ancestry.projected_parent,
+                parent_origin: ancestry.parent_origin,
+                layer_rank,
+                node,
+                proxy,
+            });
+        }
+        // An unprojected node's children are hoisted to the nearest projected ancestor.
+        walk_children(node, children_ancestry, nodes_by_id, visited, policy, plans);
     }
 }

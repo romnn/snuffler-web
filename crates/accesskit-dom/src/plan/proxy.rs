@@ -24,6 +24,16 @@ pub(crate) struct Proxy<'a> {
     pub labelled_by: Option<u64>,
 }
 
+impl Proxy<'_> {
+    /// Whether the proxy holds the proxies of its children.
+    ///
+    /// Controls and text are leaves: HTML lets no interactive element hold another, and a
+    /// text proxy's `textContent` would replace them.
+    pub const fn is_container(&self) -> bool {
+        !self.is_interactive && !self.name_as_text
+    }
+}
+
 /// What a proxy is for, which decides how it is named and whether it takes input.
 enum ProxyKind {
     Control,

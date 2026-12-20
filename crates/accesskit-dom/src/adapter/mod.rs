@@ -4,7 +4,9 @@
 //! survive the trip.
 //! They are `opacity: 0` rather than `display: none` or `visibility: hidden`, either of which
 //! would drop them from the accessibility tree.
-//! They are `position: fixed`, so nesting them never affects where they sit.
+//! Controls and text are `position: fixed`, so nesting them never affects where they sit, and
+//! a container is placed relative to its parent and opens no stacking context, so every
+//! control stacks against every other one by the layer it is painted in.
 //!
 //! Activating a proxy sends an action request rather than a synthetic pointer event, so the
 //! toolkit's own hit-testing never enters into it.
@@ -16,8 +18,9 @@ mod proxy_element;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use accesskit::TreeUpdate;
+use accesskit::{NodeId, TreeUpdate};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
+use wasm_bindgen::JsCast as _;
 use wasm_bindgen::prelude::Closure;
 use web_sys::{Document, HtmlCanvasElement, HtmlElement};
 
@@ -35,13 +38,16 @@ struct MountedProxy {
     description_signature: u64,
     /// [`Plan::geometry_signature`] as last written.
     geometry_signature: u64,
+    /// [`Plan::projected_parent`] as last planned.
+    parent: Option<u64>,
 }
 
 /// What [`Adapter::mount_proxy`] did to a node's proxy.
 enum MountOutcome {
     Unchanged,
     Updated,
-    Created,
+    /// Created, or planned under another parent: the proxy has to be moved into place.
+    Displaced,
 }
 
 /// Projects [`TreeUpdate`]s into a DOM overlay above one canvas.
@@ -136,15 +142,26 @@ impl Adapter {
 
     /// Mirrors `update` into the overlay, returning whether anything changed.
     ///
+    /// `layers` lists the nodes that each root a separately painted layer, such as a window
+    /// or a popup, back to front.
+    /// A control stacks above every control of the layers before its own, so a popup the
+    /// toolkit parents under its opener still takes the pointer over a window it covers.
+    /// Ids missing from the tree are ignored.
+    ///
     /// `pixels_per_point` is the toolkit's device pixels per tree coordinate.
-    pub fn update(&mut self, update: &TreeUpdate, pixels_per_point: f64) -> bool {
+    pub fn update(
+        &mut self,
+        update: &TreeUpdate,
+        layers: &[NodeId],
+        pixels_per_point: f64,
+    ) -> bool {
         let pass_start = self.recorder.start_pass();
         let viewport = self.measure_viewport(pixels_per_point);
         let canvas_area_css_px = viewport.width_css_px * viewport.height_css_px;
         let canvas_area_points =
             canvas_area_css_px / viewport.css_px_per_point.max(f64::EPSILON).powi(2);
 
-        let plans = plan_tree(update, canvas_area_points, &self.options);
+        let plans = plan_tree(update, layers, canvas_area_points, &self.options);
         let mut changed = false;
         let mut structure_changed = false;
 
@@ -155,7 +172,7 @@ impl Adapter {
             match self.mount_proxy(plan, &viewport) {
                 MountOutcome::Unchanged => {}
                 MountOutcome::Updated => changed = true,
-                MountOutcome::Created => {
+                MountOutcome::Displaced => {
                     changed = true;
                     structure_changed = true;
                 }
@@ -173,8 +190,8 @@ impl Adapter {
             false
         });
 
-        // Re-parenting reads every parent's live child list, so only passes that added or
-        // removed a proxy pay for it.
+        // Re-parenting reads every parent's live child list, so only passes that added, moved
+        // or removed a proxy pay for it.
         if structure_changed {
             self.arrange_proxies(&plans);
         }
@@ -247,7 +264,8 @@ impl Adapter {
         {
             let describe = mounted.description_signature != description_signature;
             let place = mounted.geometry_signature != geometry_signature;
-            if !describe && !place {
+            let displaced = mounted.parent != plan.projected_parent;
+            if !describe && !place && !displaced {
                 return MountOutcome::Unchanged;
             }
             if describe {
@@ -260,7 +278,12 @@ impl Adapter {
             }
             mounted.description_signature = description_signature;
             mounted.geometry_signature = geometry_signature;
-            return MountOutcome::Updated;
+            mounted.parent = plan.projected_parent;
+            return if displaced {
+                MountOutcome::Displaced
+            } else {
+                MountOutcome::Updated
+            };
         }
 
         // New node, or a role change that needs another element type: recreate
@@ -279,9 +302,10 @@ impl Adapter {
                 tag: plan.proxy.tag,
                 description_signature,
                 geometry_signature,
+                parent: plan.projected_parent,
             },
         );
-        MountOutcome::Created
+        MountOutcome::Displaced
     }
 
     /// Puts every proxy under its parent, in the toolkit's own child order.
@@ -289,6 +313,12 @@ impl Adapter {
     /// The plans arrive depth-first, so a cursor per parent visits each parent's children in
     /// order, and only elements actually out of place are moved.
     fn arrange_proxies(&self, plans: &[Plan<'_>]) {
+        // Moving an element out of its parent blurs the proxy it holds, so the focus is put
+        // back once everything is in place.
+        let focused = self
+            .document
+            .active_element()
+            .filter(|element| self.overlay.contains(Some(element)));
         let mut next_child_index: FxHashMap<Option<u64>, u32> = FxHashMap::default();
         for plan in plans {
             let Some(element) = self
@@ -318,6 +348,13 @@ impl Adapter {
                 continue;
             }
             *child_index += 1;
+        }
+        if let Some(focused) = focused
+            && self.document.active_element().as_ref() != Some(&focused)
+            && let Some(element) = focused.dyn_ref::<HtmlElement>()
+            && element.focus().is_err()
+        {
+            log::warn!("accesskit-dom: could not restore focus after moving proxies");
         }
     }
 

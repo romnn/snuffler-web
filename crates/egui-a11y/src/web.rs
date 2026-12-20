@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use egui::accesskit::{ActionRequest, TreeUpdate};
+use egui::accesskit::{ActionRequest, NodeId, TreeUpdate};
 
 use crate::keys;
 
@@ -97,8 +97,19 @@ pub fn install(
 impl A11y {
     /// Mirrors one pass's tree into the DOM overlay; an unchanged tree costs no DOM writes.
     pub fn on_tree_update(&self, update: &TreeUpdate) {
-        let pixels_per_point = f64::from(self.queue.ctx.pixels_per_point());
-        self.adapter.borrow_mut().update(update, pixels_per_point);
+        let ctx = &self.queue.ctx;
+        // An area's content is a root `Ui` whose id is its layer's, so each layer in egui's
+        // paint order names the node its controls hang from.
+        let layers: Vec<NodeId> = ctx.memory(|memory| {
+            memory
+                .layer_ids()
+                .map(|layer| layer.id.accesskit_id())
+                .collect()
+        });
+        let pixels_per_point = f64::from(ctx.pixels_per_point());
+        self.adapter
+            .borrow_mut()
+            .update(update, &layers, pixels_per_point);
     }
 
     /// Hands the queued accessibility input to this pass.
