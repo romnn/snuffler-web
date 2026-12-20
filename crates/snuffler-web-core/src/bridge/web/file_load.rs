@@ -385,14 +385,38 @@ impl Bridge {
     }
 
     /// Append files dropped on the frontend, loaded as picked files are.
+    ///
+    /// A lone bundle replaces the pile, so once its header shows it is one, it
+    /// supersedes the running job, as an example does, rather than waiting behind
+    /// data it replaces.
+    /// A drop needs no picker, so the header is read while the load still queues.
     pub fn open_dropped_files(&self, files: Vec<web_sys::File>) -> Submission {
-        self.append_browser_files(
+        let submission = self.append_browser_files(
             Operation::OpenSelectedFiles,
             "dropped files",
-            js_open_dropped_files(files),
+            js_open_dropped_files(files.clone()),
             "open_dropped_files",
             "reading dropped files",
-        )
+        );
+        if let Submission::Accepted(handle) = submission {
+            let inner = self.inner.clone();
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the accepted load's handle owns this check, which acts only while it queues"
+            )]
+            spawn_local(async move {
+                // A file that cannot be read fails in the load itself, with its reason.
+                let is_lone_bundle = js_is_lone_bundle(files).await.unwrap_or(false);
+                let is_queued = matches!(
+                    inner.borrow().activity.get(handle).map(JobRecord::state),
+                    Some(JobState::Queued)
+                );
+                if is_lone_bundle && is_queued {
+                    cancel_superseded_jobs(&inner, handle);
+                }
+            });
+        }
+        submission
     }
 
     /// Recursively load every waveform file under a picked directory

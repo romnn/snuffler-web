@@ -263,6 +263,15 @@ export async function openDroppedFiles(files: File[]) {
   return await startFileLoad(fileSources(files));
 }
 
+// Whether a drop is one loadable bundle and nothing else, which replaces the session.
+// Only the zip header is read, so the drop's load can supersede the running job
+// while it still queues.
+export async function isLoneBundle(files: File[]): Promise<boolean> {
+  if (files.length !== 1 || files[0].size > FILE_PAGE_MAX_BYTES) return false;
+  const header = await files[0].slice(0, ZIP_MAGIC.length).arrayBuffer();
+  return isZip(new Uint8Array(header));
+}
+
 // Recursively load every file under a picked directory (snuffler's "Open waveform
 // directory").
 // No extension filter: snuffler hands every file to format detection, which is

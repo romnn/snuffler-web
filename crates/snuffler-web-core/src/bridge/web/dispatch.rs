@@ -266,7 +266,7 @@ where
 }
 
 /// Cancels every job-lane job already dispatched or running, other than `replacement`.
-fn cancel_superseded_jobs(inner: &Rc<RefCell<Inner>>, replacement: JobHandle) {
+pub(super) fn cancel_superseded_jobs(inner: &Rc<RefCell<Inner>>, replacement: JobHandle) {
     let active: Vec<JobHandle> = inner
         .borrow()
         .activity
