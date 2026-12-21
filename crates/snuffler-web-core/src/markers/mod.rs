@@ -26,8 +26,8 @@ pub use store::{
 /// Permission to remove markers, issued by [`Bridge::marker_edit_permit`] only while no queued
 /// or running job will replace markers when it commits.
 ///
-/// A removal made in that window would be undone by the commit landing after it, so every
-/// destructive marker edit takes one, and a frontend cannot make one of its own.
+/// A removal made while such a job is pending would be undone when it commits, so every
+/// destructive marker edit takes a permit, and a frontend cannot make one of its own.
 ///
 /// [`Bridge::marker_edit_permit`]: crate::bridge::Bridge::marker_edit_permit
 #[derive(Clone, Copy, Debug)]
