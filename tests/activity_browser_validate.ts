@@ -343,6 +343,80 @@ async function checkBundleHoldsMarkerEdits(page: Page): Promise<void> {
   console.log("ok   a loading dataset bundle holds destructive marker edits, keys included");
 }
 
+async function checkRemovalPrecedesReload(page: Page): Promise<void> {
+  // One picked bundle whose modification time moves on every read, so `r` reloads it.
+  await page.evaluate(async () => {
+    const response = await fetch(
+      new URL("assets/examples/sumatra-2004-12-26-m9.1-surface-waves.zip", document.baseURI)
+    );
+    const bytes = await response.blob();
+    let lastModified = Date.now();
+    const handle = {
+      kind: "file",
+      name: "picked-bundle.zip",
+      getFile: async () => new File([bytes], "picked-bundle.zip", { lastModified: lastModified++ }),
+    };
+    Object.assign(window, { showOpenFilePicker: async () => [handle] });
+  });
+  const opened = await page.evaluate(() => window.__activityProbe.requests.length);
+  await activate(page, "File");
+  await activate(page, "Open files…");
+  // Installing the bundle replaces the session and its windows, so wait until it has.
+  await page.waitForFunction((start) => {
+    const probe = window.__activityProbe;
+    return probe.requests
+      .slice(start)
+      .some(
+        (request) =>
+          request.method.endsWith("/LoadBundle") &&
+          probe.replies.some((reply) => reply.epoch === request.epoch && reply.id === request.id)
+      );
+  }, opened);
+  await waitForAppReady(page);
+  await activate(page, "Snufflings");
+  await page.getByRole("checkbox", { name: "Markers" }).click();
+  // Closing the menu before the toggle lands would drop it.
+  await page.getByRole("checkbox", { name: "Markers", checked: true }).waitFor();
+  const markers = page.getByRole("dialog", { name: "Markers" });
+  // An open menu would swallow the keys.
+  await activate(page, "Snufflings");
+  await page.getByRole("checkbox", { name: "Markers" }).waitFor({ state: "detached" });
+  await markers.getByRole("button", { name: "Select all", exact: true }).click();
+  await markers.getByText(/^([1-9]\d*) markers · \1 selected$/).waitFor();
+  const before = await page.evaluate(() => window.__activityProbe.requests.length);
+  // Delete and `r` land in one frame, so the next frame submits both the removal and the reload.
+  await page.evaluate(() => {
+    for (const key of ["Delete", "r"]) {
+      for (const type of ["keydown", "keyup"]) {
+        document.activeElement?.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+      }
+    }
+  });
+  await page.waitForFunction(
+    (start) => {
+      const methods = window.__activityProbe.requests.slice(start).map((request) => request.method);
+      return (
+        methods.some((method) => method.endsWith("/RemoveEvents")) &&
+        methods.some((method) => method.endsWith("/LoadBundle"))
+      );
+    },
+    before,
+    { timeout: 30_000 }
+  );
+  const methods = await page.evaluate(
+    (start) => window.__activityProbe.requests.slice(start).map((request) => request.method),
+    before
+  );
+  assert.ok(
+    methods.findIndex((method) => method.endsWith("/RemoveEvents")) <
+      methods.findIndex((method) => method.endsWith("/LoadBundle")),
+    methods.join(", ")
+  );
+  await waitForAppReady(page);
+  await markers.getByRole("button", { name: "Close window" }).click();
+  console.log("ok   an event removal reaches Python before a reload requested in the same frame");
+}
+
 async function checkFigures(page: Page): Promise<void> {
   for (const name of ["Amplitude spectrum", "Spectrogram (figure)"]) {
     const before = await page.evaluate(() => window.__activityProbe.requests.length);
@@ -490,6 +564,7 @@ try {
   await checkCompositeCancellation(page);
   await checkDroppedBundleSupersedes(page);
   await checkBundleHoldsMarkerEdits(page);
+  await checkRemovalPrecedesReload(page);
   await checkFigures(page);
   await checkWorkerDeath(page);
   console.log("all real-worker activity checks passed");
