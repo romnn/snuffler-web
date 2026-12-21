@@ -211,24 +211,10 @@ impl Session {
             });
         }
 
-        // Flush reload requests and the watched-file poll
-        if std::mem::take(&mut self.state.reload_files_requested) {
-            let _submission = self.bridge.reload_files();
-        }
-        if std::mem::take(&mut self.state.reload_snufflings_requested) {
-            let _submission = self.bridge.reload_snufflings();
-        }
-        if self.state.watch_files {
-            // 1000 ms, matching snuffler's watch timer (pile_viewer.py:1225).
-            if now_s - self.last_watched_file_check_s > 1.0 {
-                self.last_watched_file_check_s = now_s;
-                let _submission = self.bridge.poll_watched_files();
-            }
-            self.bridge
-                .request_repaint_after(std::time::Duration::from_secs(1));
-        }
-
-        // Flush event-registry edits, then mirror the registry onto the markers
+        // Flush event-registry edits before anything else is submitted: the job queue runs
+        // in submission order, so a reload queued first could register an event again
+        // only for the user's earlier removal to delete it. Then mirror the registry
+        // onto the markers.
         if let Some(request) = self.state.set_active_event_request.take() {
             let _submission = self.bridge.set_active_event(SetActiveEventRequest {
                 deactivate: request.deactivate,
@@ -250,6 +236,23 @@ impl Session {
             if let Some(event_state) = self.bridge.event_state() {
                 Self::apply_event_state(self.state.markers.as_mut_slice(), &event_state);
             }
+        }
+
+        // Flush reload requests and the watched-file poll
+        if std::mem::take(&mut self.state.reload_files_requested) {
+            let _submission = self.bridge.reload_files();
+        }
+        if std::mem::take(&mut self.state.reload_snufflings_requested) {
+            let _submission = self.bridge.reload_snufflings();
+        }
+        if self.state.watch_files {
+            // 1000 ms, matching snuffler's watch timer (pile_viewer.py:1225).
+            if now_s - self.last_watched_file_check_s > 1.0 {
+                self.last_watched_file_check_s = now_s;
+                let _submission = self.bridge.poll_watched_files();
+            }
+            self.bridge
+                .request_repaint_after(std::time::Duration::from_secs(1));
         }
     }
 
