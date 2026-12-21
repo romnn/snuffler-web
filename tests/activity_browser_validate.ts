@@ -40,6 +40,8 @@ interface ActivityProbe {
   >;
   directoryWaiting?: boolean;
   releaseDirectory?: () => void;
+  holdBundle?: boolean;
+  releaseBundle?: () => void;
   retiredHandler?: Worker["onmessage"];
 }
 interface BrowserBridge {
@@ -111,6 +113,11 @@ async function installProbe(page: Page): Promise<void> {
                   method: message.method,
                   request: Array.from(message.request ?? []),
                 });
+                if (probe.holdBundle && message.method.endsWith("/LoadBundle")) {
+                  probe.holdBundle = false;
+                  probe.releaseBundle = () => Reflect.apply(post, worker, [message, transfer]);
+                  return;
+                }
               }
               return Reflect.apply(post, worker, [message, transfer]);
             },
@@ -303,6 +310,28 @@ async function checkDroppedBundleSupersedes(page: Page): Promise<void> {
   console.log("ok   a dropped bundle supersedes the running directory load");
 }
 
+async function checkBundleHoldsMarkerEdits(page: Page): Promise<void> {
+  await activate(page, "Snufflings");
+  await page.getByRole("checkbox", { name: "Markers" }).click();
+  const markers = page.getByRole("dialog", { name: "Markers" });
+  const remove = (disabled: boolean) =>
+    markers.getByRole("button", { name: "Delete selected", exact: true, disabled });
+  await remove(false).waitFor();
+  await page.evaluate(() => {
+    window.__activityProbe.holdBundle = true;
+  });
+  await activate(page, "File");
+  await activate(page, "Examples");
+  await page.getByRole("button", { name: /^Sumatra 2004/ }).click();
+  await page.waitForFunction(() => window.__activityProbe.releaseBundle !== undefined);
+  await remove(true).waitFor({ timeout: 5000 });
+  await page.evaluate(() => window.__activityProbe.releaseBundle?.());
+  await waitForAppReady(page);
+  await remove(false).waitFor({ timeout: 15_000 });
+  await markers.getByRole("button", { name: "Close window" }).click();
+  console.log("ok   a loading dataset bundle holds destructive marker edits");
+}
+
 async function checkFigures(page: Page): Promise<void> {
   for (const name of ["Amplitude spectrum", "Spectrogram (figure)"]) {
     const before = await page.evaluate(() => window.__activityProbe.requests.length);
@@ -449,6 +478,7 @@ try {
   await checkInterrupt(page);
   await checkCompositeCancellation(page);
   await checkDroppedBundleSupersedes(page);
+  await checkBundleHoldsMarkerEdits(page);
   await checkFigures(page);
   await checkWorkerDeath(page);
   console.log("all real-worker activity checks passed");

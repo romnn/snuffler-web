@@ -7,6 +7,8 @@
 - Dropped files load as one "Opening files" job, like files picked with File ▸ Open: it can be
   cancelled, and a file that cannot be read is named in the error even when the others load. A
   dataset bundle dropped on its own still stops the running load, as an example does.
+- Delete selected and Clear all in the Markers window wait while an example or dataset bundle
+  loads, as they already did for file loads, since the loaded markers would replace the edit.
 - MiniSEED files whose records leave the sequence number blank load however they are opened: a
   file whose content names no format is read as MiniSEED when it is named `.mseed`, `.msd` or
   `.seed`. A file still loads as what its content is, whatever its name.
