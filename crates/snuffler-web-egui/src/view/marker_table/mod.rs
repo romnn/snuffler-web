@@ -165,11 +165,11 @@ fn apply_output(state: &mut AppState, bridge: &Bridge, output: TableOutput) -> O
 }
 
 fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, marker_update_active: bool) {
-    // While an analysis that emits markers is queued or running, destructive edits
-    // are disabled: its commit replaces the origin's markers, so a deletion issued
-    // now would appear to be silently undone moments later.
+    // While a load or an analysis that emits markers is queued or running, destructive
+    // edits are disabled: its commit replaces markers, so a deletion issued now would
+    // appear to be silently undone moments later.
     const MARKER_UPDATE_HOVER: &str =
-        "disabled while an analysis is producing markers — its result would replace this edit";
+        "disabled while markers are being loaded or computed — the result would replace this edit";
     let selected = state.markers.summary().selected;
     ui.horizontal(|ui| {
         ui.label(format!(
