@@ -32,6 +32,7 @@ use crate::activity::{
 };
 #[cfg(target_arch = "wasm32")]
 use crate::activity::{JobState, Progress, RuntimeState};
+use crate::markers::MarkerEditPermit;
 
 mod error;
 mod ingest;
@@ -346,14 +347,14 @@ impl Bridge {
         }
     }
 
-    /// Whether any queued or executing job will replace marker output when it
-    /// commits: the window in which a destructive marker edit would appear to
-    /// be undone by the commit landing after it.
+    /// Permission to remove markers, or `None` while a queued or executing job will replace
+    /// marker output when it commits.
     #[must_use]
-    pub fn marker_update_active(&self) -> bool {
-        self.inner.borrow().activity.records().any(|(_, record)| {
+    pub fn marker_edit_permit(&self) -> Option<MarkerEditPermit> {
+        let update_pending = self.inner.borrow().activity.records().any(|(_, record)| {
             record.operation().activity().may_update_markers && !record.state().is_terminal()
-        })
+        });
+        (!update_pending).then_some(MarkerEditPermit(()))
     }
 
     /// Registers executor-owned local work before it leaves the render loop.

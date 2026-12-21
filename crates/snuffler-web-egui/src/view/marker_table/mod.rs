@@ -9,7 +9,7 @@ mod order;
 mod row;
 
 use snuffler_web_core::bridge::{Bridge, EventSnapshot};
-use snuffler_web_core::markers::{MarkerColumn, MarkerId};
+use snuffler_web_core::markers::{MarkerColumn, MarkerEditPermit, MarkerId};
 use snuffler_web_core::state::AppState;
 
 use self::cells::CellEdit;
@@ -76,12 +76,12 @@ impl MarkerTable {
         }
         let mut open = true;
         let mut output = TableOutput::default();
-        let marker_update_active = bridge.marker_update_active();
+        let edit_permit = bridge.marker_edit_permit();
         egui::Window::new("Markers")
             .open(&mut open)
             .default_size([560.0, 320.0])
             .show(ctx, |ui| {
-                marker_toolbar(ui, state, marker_update_active);
+                marker_toolbar(ui, state, edit_permit);
                 ui.separator();
                 egui::ScrollArea::horizontal().show(ui, |ui| {
                     self.table(ui, state, &mut output);
@@ -164,10 +164,7 @@ fn apply_output(state: &mut AppState, bridge: &Bridge, output: TableOutput) -> O
     output.beachball
 }
 
-fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, marker_update_active: bool) {
-    // While a load or an analysis that emits markers is queued or running, destructive
-    // edits are disabled: its commit replaces markers, so a deletion issued now would
-    // appear to be silently undone moments later.
+fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, edit_permit: Option<MarkerEditPermit>) {
     const MARKER_UPDATE_HOVER: &str =
         "disabled while markers are being loaded or computed — the result would replace this edit";
     let selected = state.markers.summary().selected;
@@ -183,11 +180,12 @@ fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, marker_update_active:
             state.markers.deselect_all();
         }
         if ui
-            .add_enabled(!marker_update_active, egui::Button::new("Delete selected"))
+            .add_enabled(edit_permit.is_some(), egui::Button::new("Delete selected"))
             .on_disabled_hover_text(MARKER_UPDATE_HOVER)
             .clicked()
+            && let Some(permit) = edit_permit
         {
-            state.remove_selected_markers();
+            state.remove_selected_markers(permit);
         }
         // Destroying every marker deserves a second look: the first click arms the
         // confirmation, the second (on the re-labelled button) performs it.
@@ -199,11 +197,11 @@ fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, marker_update_active:
             "Clear all"
         };
         let response = ui
-            .add_enabled(!marker_update_active, egui::Button::new(label))
+            .add_enabled(edit_permit.is_some(), egui::Button::new(label))
             .on_disabled_hover_text(MARKER_UPDATE_HOVER);
         if response.clicked() {
-            if armed {
-                state.clear_markers();
+            if armed && let Some(permit) = edit_permit {
+                state.clear_markers(permit);
             }
             ui.memory_mut(|memory| memory.data.insert_temp(armed_id, !armed));
         } else if armed && ui.input(|input| input.pointer.any_click()) {

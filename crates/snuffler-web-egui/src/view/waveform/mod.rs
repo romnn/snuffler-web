@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use egui::{
     Align2, Color32, ColorImage, FontId, Rect, Sense, Stroke, TextureHandle, TextureOptions,
 };
-use snuffler_web_core::bridge::{ViewData, ViewSpan, ViewTrack};
+use snuffler_web_core::bridge::{Bridge, ViewData, ViewSpan, ViewTrack};
 use snuffler_web_core::state::{AppState, ViewMode};
 use snuffler_web_render::layout::{AXIS_HEIGHT, Layout, compute_layout, track_geometry};
 use snuffler_web_render::paint::{paint, station_place_text};
@@ -138,12 +138,13 @@ pub fn render_svg(
 pub fn show(
     ui: &mut egui::Ui,
     state: &mut AppState,
-    view: Option<&ViewData>,
+    bridge: &Bridge,
     waterfall_cache: &mut WaterfallCache,
-    view_epoch: u64,
     scene_range: Option<(f64, f64)>,
     deltatmin: f64,
 ) -> egui::Response {
+    let view_epoch = bridge.view_epoch();
+    let view = bridge.view();
     let pal = palette_for(ui.ctx().theme(), state.wiggle_theme);
     ui.ctx()
         .options_mut(|options| options.tessellation_options.feathering = state.antialiasing);
@@ -162,9 +163,10 @@ pub fn show(
         canvas_width: full_rect.width(),
         scene_range,
         deltatmin,
+        marker_edit: bridge.marker_edit_permit(),
     };
 
-    let Some(view) = view else {
+    let Some(view) = view.as_deref() else {
         painter.text(
             full_rect.center(),
             Align2::CENTER_CENTER,
