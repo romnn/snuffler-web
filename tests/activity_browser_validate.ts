@@ -403,9 +403,10 @@ async function checkRemovalPrecedesReload(page: Page): Promise<void> {
     before,
     { timeout: 30_000 }
   );
-  const methods = (await page.evaluate(() => window.__activityProbe.requests))
-    .slice(before)
-    .map((request) => request.method);
+  const methods = await page.evaluate(
+    (start) => window.__activityProbe.requests.slice(start).map((request) => request.method),
+    before
+  );
   assert.ok(
     methods.findIndex((method) => method.endsWith("/RemoveEvents")) <
       methods.findIndex((method) => method.endsWith("/LoadBundle")),
