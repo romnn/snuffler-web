@@ -10,7 +10,7 @@
 
 use crate::bridge::ViewMeta;
 use crate::command::CommandLine;
-use crate::markers::{MarkerId, MarkerStore};
+use crate::markers::{MarkerEditPermit, MarkerId, MarkerStore};
 use crate::theme::{Theme, WiggleTheme};
 
 mod forms;
@@ -406,7 +406,7 @@ impl AppState {
     }
 
     /// Removes selected markers and queues registry removal for orphaned events.
-    pub fn remove_selected_markers(&mut self) {
+    pub fn remove_selected_markers(&mut self, _permit: MarkerEditPermit) {
         let removed_active = self
             .markers
             .selected()
@@ -433,7 +433,7 @@ impl AppState {
     }
 
     /// Removes every marker and queues each canonical event exactly once.
-    pub fn clear_markers(&mut self) {
+    pub fn clear_markers(&mut self, _permit: MarkerEditPermit) {
         let removed = self
             .markers
             .iter()
@@ -557,7 +557,7 @@ impl AppState {
 mod tests {
     use strum::IntoEnumIterator as _;
 
-    use crate::markers::Marker;
+    use crate::markers::{Marker, MarkerEditPermit};
     use crate::theme::{Theme, WiggleTheme};
 
     use super::AppState;
@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(state.marker_info().and_then(|info| info.kind), Some(3));
 
         // A stale hover identity must not retain details or attach to a reused slot.
-        state.remove_selected_markers();
+        state.remove_selected_markers(MarkerEditPermit(()));
         state.markers.insert(event("replacement", false));
         assert_eq!(state.markers.summary().single_selected, None);
         assert_eq!(state.marker_info(), None);
@@ -748,7 +748,7 @@ mod tests {
         state.markers.set_selected(id, true);
         state.markers.insert(event("shared", false));
 
-        state.remove_selected_markers();
+        state.remove_selected_markers(MarkerEditPermit(()));
 
         // A duplicate event marker still represents the canonical event.
         assert_eq!(state.markers.len(), 1);
@@ -762,7 +762,7 @@ mod tests {
         );
 
         state.markers.select_all();
-        state.remove_selected_markers();
+        state.remove_selected_markers(MarkerEditPermit(()));
 
         // Removing the final, active marker queues one canonical deletion.
         assert!(state.markers.is_empty());
@@ -770,7 +770,7 @@ mod tests {
 
         state.markers.insert(event("other", false));
         state.markers.insert(Marker::new(1.0, 1.0, 0));
-        state.clear_markers();
+        state.clear_markers(MarkerEditPermit(()));
 
         // Clear-all queues its event while plain markers have no registry state.
         assert!(state.markers.is_empty());

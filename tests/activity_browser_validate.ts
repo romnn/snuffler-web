@@ -325,11 +325,22 @@ async function checkBundleHoldsMarkerEdits(page: Page): Promise<void> {
   await page.getByRole("button", { name: /^Sumatra 2004/ }).click();
   await page.waitForFunction(() => window.__activityProbe.releaseBundle !== undefined);
   await remove(true).waitFor({ timeout: 5000 });
+  // The Delete key follows the same rule as the button.
+  await markers.getByRole("button", { name: "Select all", exact: true }).click();
+  const summary = markers.getByText(/^([1-9]\d*) markers · \1 selected$/);
+  await summary.waitFor();
+  const count = (await summary.textContent())?.split(" ")[0];
+  await page.keyboard.press("Delete");
+  // Deselecting after the key proves the frame that read it has passed.
+  await markers.getByRole("button", { name: "Deselect all", exact: true }).click();
+  await markers
+    .getByText(`${count} markers · 0 selected`, { exact: true })
+    .waitFor({ timeout: 5000 });
   await page.evaluate(() => window.__activityProbe.releaseBundle?.());
   await waitForAppReady(page);
   await remove(false).waitFor({ timeout: 15_000 });
   await markers.getByRole("button", { name: "Close window" }).click();
-  console.log("ok   a loading dataset bundle holds destructive marker edits");
+  console.log("ok   a loading dataset bundle holds destructive marker edits, keys included");
 }
 
 async function checkFigures(page: Page): Promise<void> {

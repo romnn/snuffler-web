@@ -23,6 +23,16 @@ pub use store::{
     MarkerId, MarkerStore, MarkerSummary, StagedMarkers,
 };
 
+/// Permission to remove markers, issued by [`Bridge::marker_edit_permit`] only while no queued
+/// or running job will replace markers when it commits.
+///
+/// A removal made in that window would be undone by the commit landing after it, so every
+/// destructive marker edit takes one, and a frontend cannot make one of its own.
+///
+/// [`Bridge::marker_edit_permit`]: crate::bridge::Bridge::marker_edit_permit
+#[derive(Clone, Copy, Debug)]
+pub struct MarkerEditPermit(pub(crate) ());
+
 /// Phase names bound to F1..=F9: snuffler's `default_phase_key_mapping`
 /// (config.py:33) with its own `Undefined` fall-through for the unmapped keys.
 /// Qt reads the map from `~/.pyrocko/snuffler.pf`, which a browser cannot; this

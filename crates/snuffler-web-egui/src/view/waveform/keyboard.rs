@@ -2,7 +2,7 @@
 
 use egui::{Event, Key, Modifiers};
 use snuffler_web_core::bridge::ViewTrack;
-use snuffler_web_core::markers::PHASE_KEYS;
+use snuffler_web_core::markers::{MarkerEditPermit, PHASE_KEYS};
 use snuffler_web_core::state::{AppState, PickingState, ScalingGroup, SortMode};
 
 use super::marker_edits::{self, deselect_all};
@@ -14,6 +14,8 @@ pub(super) struct KeyboardContext {
     pub(super) scene_range: Option<(f64, f64)>,
     /// The pile's finest sampling interval, which sizes the go-to windows.
     pub(super) deltatmin: f64,
+    /// Permission for Delete and Backspace to remove the selected markers.
+    pub(super) marker_edit: Option<MarkerEditPermit>,
 }
 
 /// What the keys of one frame act on, read before any of them acts.
@@ -291,11 +293,14 @@ fn marker_keys(
         canvas_width,
         scene_range,
         deltatmin,
+        marker_edit,
         ..
     } = *frame.context;
 
-    if keys.bare(Key::Backspace) || keys.bare(Key::Delete) {
-        state.remove_selected_markers();
+    if (keys.bare(Key::Backspace) || keys.bare(Key::Delete))
+        && let Some(permit) = marker_edit
+    {
+        state.remove_selected_markers(permit);
     }
 
     // Selection navigation (snuffler keyPressEvent, pile_viewer.py:2258-2368)

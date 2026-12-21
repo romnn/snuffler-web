@@ -257,14 +257,11 @@ impl App {
         let central = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                let epoch = self.session.bridge.view_epoch();
-                let view = self.session.bridge.view();
                 waveform::show(
                     ui,
                     &mut self.session.state,
-                    view.as_deref(),
+                    &self.session.bridge,
                     &mut self.waterfall_cache,
-                    epoch,
                     scene_range,
                     deltatmin,
                 )
