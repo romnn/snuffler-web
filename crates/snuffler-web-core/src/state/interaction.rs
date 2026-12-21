@@ -1,5 +1,4 @@
-//! Transient state of an in-progress pointer interaction or a pending request
-//! the session drains into the bridge.
+//! Transient state of an in-progress pointer interaction.
 
 /// Pointer origin and time window captured when a waveform drag starts.
 #[derive(Clone, Copy, Debug)]

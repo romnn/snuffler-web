@@ -6,7 +6,9 @@
 //! - this module: [`AppState`] itself;
 //! - `settings`: the processing and display choices pyrocko and the renderer read;
 //! - `forms`: what the download, catalog and live dialogs hold between openings;
-//! - `interaction`: in-progress drags and picks, and requests the session drains.
+//! - `interaction`: in-progress drags and picks.
+
+use std::collections::HashSet;
 
 use crate::bridge::ViewMeta;
 use crate::command::CommandLine;
@@ -420,7 +422,7 @@ impl AppState {
             .selected()
             .filter(|marker| marker.is_event && marker.active)
             .filter_map(|marker| marker.event_hash.clone())
-            .collect::<std::collections::HashSet<_>>();
+            .collect::<HashSet<_>>();
         let removed = self
             .markers
             .selected()
@@ -458,14 +460,14 @@ impl AppState {
             .markers
             .iter()
             .filter(|marker| marker.is_event)
-            .filter_map(|marker| marker.event_hash.clone())
-            .collect::<std::collections::HashSet<_>>();
-        let mut event_hashes = Vec::new();
-        for event_hash in removed {
-            if !retained.contains(&event_hash) && !event_hashes.contains(&event_hash) {
-                event_hashes.push(event_hash);
-            }
-        }
+            .filter_map(|marker| marker.event_hash.as_deref())
+            .collect::<HashSet<_>>();
+        let event_hashes = removed
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .filter(|event_hash| !retained.contains(event_hash.as_str()))
+            .collect();
         OrphanedEvents { event_hashes }
     }
 

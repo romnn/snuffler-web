@@ -257,6 +257,7 @@ impl Bridge {
     }
 
     /// Removes canonical events whose last marker was deleted; `None` when there are none.
+    #[must_use]
     pub fn remove_events(&self, events: OrphanedEvents) -> Option<Submission> {
         if events.event_hashes.is_empty() {
             return None;
