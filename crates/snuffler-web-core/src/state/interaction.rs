@@ -43,18 +43,3 @@ pub struct PickingState {
     /// Empty while no track is under the cursor.
     pub nslc_ids: Vec<(String, String, String, String)>,
 }
-
-/// A pending "set active event" request the session drains and sends to the bridge (input
-/// handlers set it; they cannot touch the bridge directly).
-/// The session converts it to a `SetActiveEventRequest` proto message.
-#[derive(Clone, Debug, Default)]
-pub struct ActiveEventRequest {
-    /// Whether the active event should be cleared instead of replaced.
-    pub deactivate: bool,
-    /// Stable event identifier when the marker came from a catalog.
-    pub event_hash: Option<String>,
-    /// Event origin time in epoch seconds.
-    pub time: f64,
-    /// Optional channel identifying the relevant marker.
-    pub nslc: Option<(String, String, String, String)>,
-}

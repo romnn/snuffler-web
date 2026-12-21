@@ -9,7 +9,7 @@ mod order;
 mod row;
 
 use snuffler_web_core::bridge::{Bridge, EventSnapshot};
-use snuffler_web_core::markers::{MarkerColumn, MarkerEditPermit, MarkerId};
+use snuffler_web_core::markers::{MarkerColumn, MarkerId};
 use snuffler_web_core::state::AppState;
 
 use self::cells::CellEdit;
@@ -76,12 +76,11 @@ impl MarkerTable {
         }
         let mut open = true;
         let mut output = TableOutput::default();
-        let edit_permit = bridge.marker_edit_permit();
         egui::Window::new("Markers")
             .open(&mut open)
             .default_size([560.0, 320.0])
             .show(ctx, |ui| {
-                marker_toolbar(ui, state, edit_permit);
+                marker_toolbar(ui, state, bridge);
                 ui.separator();
                 egui::ScrollArea::horizontal().show(ui, |ui| {
                     self.table(ui, state, &mut output);
@@ -164,10 +163,11 @@ fn apply_output(state: &mut AppState, bridge: &Bridge, output: TableOutput) -> O
     output.beachball
 }
 
-fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, edit_permit: Option<MarkerEditPermit>) {
+fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, bridge: &Bridge) {
     const MARKER_UPDATE_HOVER: &str =
         "disabled while markers are being loaded or computed — the result would replace this edit";
     let selected = state.markers.summary().selected;
+    let edit_permit = bridge.marker_edit_permit();
     ui.horizontal(|ui| {
         ui.label(format!(
             "{} markers · {selected} selected",
@@ -185,7 +185,7 @@ fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, edit_permit: Option<M
             .clicked()
             && let Some(permit) = edit_permit
         {
-            state.remove_selected_markers(permit);
+            let _submission = bridge.remove_events(state.remove_selected_markers(permit));
         }
         // Destroying every marker deserves a second look: the first click arms the
         // confirmation, the second (on the re-labelled button) performs it.
@@ -201,7 +201,7 @@ fn marker_toolbar(ui: &mut egui::Ui, state: &mut AppState, edit_permit: Option<M
             .on_disabled_hover_text(MARKER_UPDATE_HOVER);
         if response.clicked() {
             if armed && let Some(permit) = edit_permit {
-                state.clear_markers(permit);
+                let _submission = bridge.remove_events(state.clear_markers(permit));
             }
             ui.memory_mut(|memory| memory.data.insert_temp(armed_id, !armed));
         } else if armed && ui.input(|input| input.pointer.any_click()) {

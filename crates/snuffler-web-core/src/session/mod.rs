@@ -14,9 +14,7 @@
 
 use crate::bridge::{Bridge, Nslc, Repaint, SnufflingRequestParams, SnufflingSpan, ViewParams};
 #[cfg(target_arch = "wasm32")]
-use crate::bridge::{
-    CommandOutcome, CommandRequest, RemoveEventsRequest, SeedlinkParams, SetActiveEventRequest,
-};
+use crate::bridge::{CommandOutcome, CommandRequest, SeedlinkParams};
 #[cfg(target_arch = "wasm32")]
 use crate::command::{MarkersCommand, parse_markers_command};
 use crate::markers::MarkerBudget;
@@ -177,9 +175,7 @@ impl Session {
         self.state.markers.clear();
         self.state.snuffling_text.clear();
         self.state.show_snuffling_text = false;
-        self.state.set_active_event_request = None;
         self.state.epicentre_event_hash = None;
-        self.state.remove_event_hashes.clear();
         self.state.picking = None;
         self.state.uncertainty_drag_last_y = None;
         self.annotation_cache_reset_pending = true;
@@ -211,25 +207,7 @@ impl Session {
             });
         }
 
-        // Flush event-registry edits before anything else is submitted: the job queue runs
-        // in submission order, so a reload queued first could register an event again
-        // only for the user's earlier removal to delete it. Then mirror the registry
-        // onto the markers.
-        if let Some(request) = self.state.set_active_event_request.take() {
-            let _submission = self.bridge.set_active_event(SetActiveEventRequest {
-                deactivate: request.deactivate,
-                event_hash: request.event_hash,
-                time: request.time,
-                nslc: request
-                    .nslc
-                    .map(|(net, sta, loc, cha)| Nslc { net, sta, loc, cha }),
-            });
-        }
-        if !self.state.remove_event_hashes.is_empty() {
-            let _submission = self.bridge.remove_events(RemoveEventsRequest {
-                event_hashes: std::mem::take(&mut self.state.remove_event_hashes),
-            });
-        }
+        // Mirror the registry onto the markers
         let active_event_generation = self.bridge.active_event_generation();
         if active_event_generation != self.last_active_event_generation {
             self.last_active_event_generation = active_event_generation;

@@ -1,28 +1,29 @@
 //! Snuffler's keyboard commands on the waveform canvas.
 
 use egui::{Event, Key, Modifiers};
-use snuffler_web_core::bridge::ViewTrack;
-use snuffler_web_core::markers::{MarkerEditPermit, PHASE_KEYS};
+use snuffler_web_core::bridge::{Bridge, ViewTrack};
+use snuffler_web_core::markers::PHASE_KEYS;
 use snuffler_web_core::state::{AppState, PickingState, ScalingGroup, SortMode};
 
 use super::marker_edits::{self, deselect_all};
 
 /// The canvas facts the keyboard commands need besides the app state.
-pub(super) struct KeyboardContext {
+pub(super) struct KeyboardContext<'a> {
     pub(super) canvas_width: f32,
     /// The whole pile's time span, for `g` with nothing selected.
     pub(super) scene_range: Option<(f64, f64)>,
     /// The pile's finest sampling interval, which sizes the go-to windows.
     pub(super) deltatmin: f64,
-    /// Permission for Delete and Backspace to remove the selected markers.
-    pub(super) marker_edit: Option<MarkerEditPermit>,
+    /// Where the marker keys submit their event-registry edits, at the press, so the
+    /// edits are queued ahead of anything the rest of the frame submits.
+    pub(super) bridge: &'a Bridge,
 }
 
 /// What the keys of one frame act on, read before any of them acts.
 ///
 /// Several keys in one frame all see the view as the frame began.
 struct FrameStart<'a> {
-    context: &'a KeyboardContext,
+    context: &'a KeyboardContext<'a>,
     /// Whether a widget holds the keyboard focus.
     widget_focused: bool,
     /// The view's duration in seconds.
@@ -63,7 +64,7 @@ pub(super) fn handle_keyboard(
     ui: &egui::Ui,
     state: &mut AppState,
     tracks: &[ViewTrack],
-    context: &KeyboardContext,
+    context: &KeyboardContext<'_>,
 ) {
     // Don't fire single-key shortcuts while a text field (FDSN forms, command
     // line) has the keyboard, or typing "n" would jump markers.
@@ -91,23 +92,21 @@ pub(super) fn handle_keyboard(
         duration: (state.tmax - state.tmin).max(1e-9),
         rows_shown: state.visible_track_count(tracks.len()),
     };
-    ui.input(|input| {
-        let keys = Presses {
-            events: &input.events,
-        };
-        // Qt dispatches its letter commands on the typed text, so a Ctrl, Cmd or
-        // Alt chord produces a control character and matches nothing
-        // (pile_viewer.py:2225); its accelerators are separate QActions.
-        // Same split here: a chord only reaches the accelerators and a bare key only
-        // the single-key commands, so Ctrl+P is not the previous-marker key.
-        file_accelerators(&keys, state);
-        if s_chord(&keys, state) {
-            return;
-        }
-        view_keys(&keys, state, tracks.len(), &frame);
-        marker_keys(&keys, state, tracks, &frame);
-        app_keys(&keys, state);
-    });
+    // Copied out of `ui.input`, which holds the context lock, so the handlers below
+    // can submit bridge work.
+    let keys = ui.input(|input| Presses::of_events(&input.events));
+    // Qt dispatches its letter commands on the typed text, so a Ctrl, Cmd or
+    // Alt chord produces a control character and matches nothing
+    // (pile_viewer.py:2225); its accelerators are separate QActions.
+    // Same split here: a chord only reaches the accelerators and a bare key only
+    // the single-key commands, so Ctrl+P is not the previous-marker key.
+    file_accelerators(&keys, state);
+    if s_chord(&keys, state) {
+        return;
+    }
+    view_keys(&keys, state, tracks.len(), &frame);
+    marker_keys(&keys, state, tracks, &frame);
+    app_keys(&keys, state);
 }
 
 /// One frame's key presses, each read with the modifiers it was pressed with.
@@ -115,22 +114,34 @@ pub(super) fn handle_keyboard(
 /// The frame's modifier state can disagree with a press: a key event from a focused
 /// accessibility proxy carries its modifiers without a `ModifiersChanged` beside it,
 /// and a release can arrive before the frame is drawn.
-struct Presses<'a> {
-    events: &'a [Event],
+struct Presses {
+    pressed: Vec<(Key, Modifiers)>,
 }
 
-impl Presses<'_> {
-    /// The modifiers of every press of `key` this frame, key repeats included.
+impl Presses {
+    /// The presses among `events`, key repeats included.
+    fn of_events(events: &[Event]) -> Self {
+        let pressed = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers)),
+                _ => None,
+            })
+            .collect();
+        Self { pressed }
+    }
+
+    /// The modifiers of every press of `key` this frame.
     fn of(&self, key: Key) -> impl Iterator<Item = Modifiers> + '_ {
-        self.events.iter().filter_map(move |event| match event {
-            Event::Key {
-                key: pressed_key,
-                pressed: true,
-                modifiers,
-                ..
-            } if *pressed_key == key => Some(*modifiers),
-            _ => None,
-        })
+        self.pressed
+            .iter()
+            .filter(move |(pressed_key, _)| *pressed_key == key)
+            .map(|(_, modifiers)| *modifiers)
     }
 
     /// Whether `key` was pressed without Ctrl, Cmd or Alt, with or without Shift.
@@ -146,9 +157,9 @@ impl Presses<'_> {
 
     /// Whether any key was pressed without Ctrl, Cmd or Alt.
     fn any_bare(&self) -> bool {
-        self.events.iter().any(|event| {
-            matches!(event, Event::Key { pressed: true, modifiers, .. } if !is_chord(*modifiers))
-        })
+        self.pressed
+            .iter()
+            .any(|(_, modifiers)| !is_chord(*modifiers))
     }
 }
 
@@ -161,7 +172,7 @@ fn is_chord(modifiers: Modifiers) -> bool {
 ///
 /// Ctrl+O and Ctrl+S shadow browser chords, deliberately: egui consumes the handled
 /// key, and snuffler muscle memory outweighs the host's Open-file and Save-page here.
-fn file_accelerators(keys: &Presses<'_>, state: &mut AppState) {
+fn file_accelerators(keys: &Presses, state: &mut AppState) {
     let accelerator = |key| {
         keys.of(key)
             .find(|modifiers| (modifiers.ctrl || modifiers.command) && !modifiers.alt)
@@ -183,7 +194,7 @@ fn file_accelerators(keys: &Presses<'_>, state: &mut AppState) {
 /// A bare `s` arms the chord, and the next keypress completes or cancels it,
 /// whatever it is: a Qt sequence swallows its second key the same way.
 /// Returns whether the chord took this frame's keys.
-fn s_chord(keys: &Presses<'_>, state: &mut AppState) -> bool {
+fn s_chord(keys: &Presses, state: &mut AppState) -> bool {
     if state.pending_s_chord {
         if !keys.any_bare() {
             return true;
@@ -217,7 +228,7 @@ fn s_chord(keys: &Presses<'_>, state: &mut AppState) -> bool {
 /// Qt's sliders decline those keys (`QSliderNoWheel.keyPressEvent`), so the viewer
 /// sees them.
 /// Here the widget keeps them while it has focus.
-fn view_keys(keys: &Presses<'_>, state: &mut AppState, track_count: usize, frame: &FrameStart<'_>) {
+fn view_keys(keys: &Presses, state: &mut AppState, track_count: usize, frame: &FrameStart<'_>) {
     let FrameStart {
         widget_focused,
         duration,
@@ -277,12 +288,7 @@ fn view_keys(keys: &Presses<'_>, state: &mut AppState, track_count: usize, frame
 }
 
 /// Marker selection, navigation and editing.
-fn marker_keys(
-    keys: &Presses<'_>,
-    state: &mut AppState,
-    tracks: &[ViewTrack],
-    frame: &FrameStart<'_>,
-) {
+fn marker_keys(keys: &Presses, state: &mut AppState, tracks: &[ViewTrack], frame: &FrameStart<'_>) {
     let FrameStart {
         widget_focused,
         duration,
@@ -293,14 +299,14 @@ fn marker_keys(
         canvas_width,
         scene_range,
         deltatmin,
-        marker_edit,
+        bridge,
         ..
     } = *frame.context;
 
     if (keys.bare(Key::Backspace) || keys.bare(Key::Delete))
-        && let Some(permit) = marker_edit
+        && let Some(permit) = bridge.marker_edit_permit()
     {
-        state.remove_selected_markers(permit);
+        let _submission = bridge.remove_events(state.remove_selected_markers(permit));
     }
 
     // Selection navigation (snuffler keyPressEvent, pile_viewer.py:2258-2368)
@@ -334,10 +340,13 @@ fn marker_keys(
 
     // Active event
     if keys.bare(Key::E) {
-        if keys.shifted(Key::E) {
-            marker_edits::deactivate_events(state);
+        let request = if keys.shifted(Key::E) {
+            Some(marker_edits::deactivate_events(state))
         } else {
-            marker_edits::activate_selected_event(state);
+            marker_edits::activate_selected_event(state)
+        };
+        if let Some(request) = request {
+            let _submission = bridge.set_active_event(request);
         }
     }
 
@@ -395,7 +404,7 @@ fn marker_keys(
 }
 
 /// Keys that open windows or reload.
-fn app_keys(keys: &Presses<'_>, state: &mut AppState) {
+fn app_keys(keys: &Presses, state: &mut AppState) {
     if keys.bare(Key::M) {
         state.show_marker_editor = !state.show_marker_editor;
     }

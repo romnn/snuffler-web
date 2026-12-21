@@ -3,10 +3,10 @@
 
 use std::cmp::Ordering;
 
-use snuffler_web_core::bridge::ViewTrack;
+use snuffler_web_core::bridge::{Nslc, SetActiveEventRequest, ViewTrack};
 use snuffler_web_core::markers::{Marker, marker_matches_track};
 use snuffler_web_core::session::{TimeJump, TimeWindow, good_looking_time_range};
-use snuffler_web_core::state::{ActiveEventRequest, AppState};
+use snuffler_web_core::state::AppState;
 
 /// Clears the marker selection.
 pub(super) fn deselect_all(state: &mut AppState) {
@@ -48,16 +48,18 @@ fn convert_to_event(marker: &mut Marker) {
     marker.nslc_ids.clear();
 }
 
-/// `E`: deactivates every event, and asks Python to drop the active event too.
-pub(super) fn deactivate_events(state: &mut AppState) {
+/// `E`: deactivates every event, and returns the request that drops Python's active event
+/// too.
+#[must_use]
+pub(super) fn deactivate_events(state: &mut AppState) -> SetActiveEventRequest {
     state.epicentre_event_hash = None;
     for marker in &mut state.markers {
         marker.active = false;
     }
-    state.set_active_event_request = Some(ActiveEventRequest {
+    SetActiveEventRequest {
         deactivate: true,
         ..Default::default()
-    });
+    }
 }
 
 /// `e`: makes the single selected marker the *active* event (snuffler's
@@ -67,9 +69,10 @@ pub(super) fn deactivate_events(state: &mut AppState) {
 /// The marker converts to an event if needed, any other event is deactivated, the
 /// selected phase picks are associated with it, and Python is asked to recompute
 /// distances and Kagan angles from it.
-/// Several selected plain markers convert to events without activating.
-/// The bridge call is deferred to the App.
-pub(super) fn activate_selected_event(state: &mut AppState) {
+/// Several selected plain markers convert to events without activating, and then there is
+/// no request for Python.
+#[must_use]
+pub(super) fn activate_selected_event(state: &mut AppState) -> Option<SetActiveEventRequest> {
     // Candidates for activation are selected markers that are already events or
     // plain markers that can convert, never a selected phase pick.
     let candidates: Vec<usize> = state
@@ -87,7 +90,7 @@ pub(super) fn activate_selected_event(state: &mut AppState) {
                 convert_to_event(marker);
             }
         }
-        return;
+        return None;
     };
 
     // Qt snapshots the marker's station before conversion removes its track scope,
@@ -125,12 +128,12 @@ pub(super) fn activate_selected_event(state: &mut AppState) {
         }
     }
     state.epicentre_event_hash.clone_from(&event_hash);
-    state.set_active_event_request = Some(ActiveEventRequest {
+    Some(SetActiveEventRequest {
         deactivate: false,
         event_hash,
         time: event_time,
-        nslc: station_nslc,
-    });
+        nslc: station_nslc.map(|(net, sta, loc, cha)| Nslc { net, sta, loc, cha }),
+    })
 }
 
 /// Up/Down first-motion polarity, Qt's exact gate (`pile_viewer.py:2233`).

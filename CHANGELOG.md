@@ -11,8 +11,8 @@
   loads, as they already did for file loads, since the loaded markers would replace the edit.
 - Delete and Backspace on the traces wait for the same jobs as those buttons, instead of removing
   markers that the job's result would bring back.
-- Deleting an event's last marker just before a reload or a watched-file check no longer removes
-  the event again after the reload has brought it back.
+- Deleting an event's last marker just before a reload, a watched-file check, a catalog search or a
+  snuffling run no longer removes the event again after that job has brought it back.
 - MiniSEED files whose records leave the sequence number blank load however they are opened: a
   file whose content names no format is read as MiniSEED when it is named `.mseed`, `.msd` or
   `.seed`. A file still loads as what its content is, whatever its name.
