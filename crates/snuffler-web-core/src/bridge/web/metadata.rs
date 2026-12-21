@@ -2,6 +2,7 @@
 //! the event registry and the map.
 
 use super::*;
+use crate::state::OrphanedEvents;
 
 impl Bridge {
     /// Fetch station coordinates (FDSN station service) to enable distance /
@@ -255,11 +256,20 @@ impl Bridge {
         })
     }
 
-    /// Removes canonical events whose final frontend marker was deleted.
-    pub fn remove_events(&self, request: RemoveEventsRequest) -> Submission {
-        self.submit_event_registry_edit(Operation::RemoveEvents, async move {
-            client().remove_events(request).await
-        })
+    /// Removes canonical events whose last marker was deleted; `None` when there are none.
+    #[must_use]
+    pub fn remove_events(&self, events: OrphanedEvents) -> Option<Submission> {
+        if events.event_hashes.is_empty() {
+            return None;
+        }
+        let request = RemoveEventsRequest {
+            event_hashes: events.event_hashes,
+        };
+        Some(
+            self.submit_event_registry_edit(Operation::RemoveEvents, async move {
+                client().remove_events(request).await
+            }),
+        )
     }
 
     /// One edit of the canonical event registry: run the rpc, then install the

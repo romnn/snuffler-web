@@ -163,7 +163,7 @@ pub fn show(
         canvas_width: full_rect.width(),
         scene_range,
         deltatmin,
-        marker_edit: bridge.marker_edit_permit(),
+        bridge,
     };
 
     let Some(view) = view.as_deref() else {

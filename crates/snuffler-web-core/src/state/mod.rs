@@ -6,7 +6,9 @@
 //! - this module: [`AppState`] itself;
 //! - `settings`: the processing and display choices pyrocko and the renderer read;
 //! - `forms`: what the download, catalog and live dialogs hold between openings;
-//! - `interaction`: in-progress drags and picks, and requests the session drains.
+//! - `interaction`: in-progress drags and picks.
+
+use std::collections::HashSet;
 
 use crate::bridge::ViewMeta;
 use crate::command::CommandLine;
@@ -18,7 +20,7 @@ mod interaction;
 mod settings;
 
 pub use forms::{CatalogForm, DownloadForm, SeedlinkForm};
-pub use interaction::{ActiveEventRequest, PickingState, ViewDrag};
+pub use interaction::{PickingState, ViewDrag};
 pub use settings::{
     ColorScale, Colormap, ScalingBase, ScalingGroup, SortMode, Subsort, ViewMode, VisibleLength,
     WaterfallSettings,
@@ -40,6 +42,23 @@ pub struct MarkerInfo {
     pub text: String,
     /// The displayed marker's kind, or `None` when describing a multiple selection.
     pub kind: Option<u8>,
+}
+
+/// Canonical events whose last marker a removal took, for [`Bridge::remove_events`] to
+/// delete from Python's registry.
+///
+/// [`Bridge::remove_events`]: crate::bridge::Bridge::remove_events
+#[must_use = "the events stay in Python's registry unless they are passed to `Bridge::remove_events`"]
+#[derive(Debug)]
+pub struct OrphanedEvents {
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(
+            dead_code,
+            reason = "only the wasm bridge submits the removal; host tests read it, a host library build does not"
+        )
+    )]
+    pub(crate) event_hashes: Vec<String>,
 }
 
 /// Complete frontend-independent state edited and rendered by a viewer frontend.
@@ -186,18 +205,11 @@ pub struct AppState {
     pub liberal_fetch: bool,
 
     /// Set by the `r` key; the session consumes it to reload the opened files.
-    /// Keyboard handlers only touch `state`, never the bridge.
     pub reload_files_requested: bool,
     /// Set by Shift+R; the session consumes it to reload the Python snuffling code.
     pub reload_snufflings_requested: bool,
-    /// Set by `e`/`E`; the session drains it to send a `SetActiveEvent` to the bridge.
-    pub set_active_event_request: Option<ActiveEventRequest>,
     /// Event explicitly activated by the user, before click selection and the first event.
     pub epicentre_event_hash: Option<String>,
-    /// Event hashes whose final frontend event marker was deleted.
-    /// The session drains them into Python's canonical registry before another
-    /// scientific consumer can resolve the removed events.
-    pub remove_event_hashes: Vec<String>,
 
     /// Active batch/interactive picking mode (Escape toggles it); `None` when not
     /// picking.
@@ -328,9 +340,7 @@ impl Default for AppState {
             liberal_fetch: false,
             reload_files_requested: false,
             reload_snufflings_requested: false,
-            set_active_event_request: None,
             epicentre_event_hash: None,
-            remove_event_hashes: Vec::new(),
             picking: None,
             uncertainty_drag_last_y: None,
             view_drag: None,
@@ -405,14 +415,14 @@ impl AppState {
         }
     }
 
-    /// Removes selected markers and queues registry removal for orphaned events.
-    pub fn remove_selected_markers(&mut self, _permit: MarkerEditPermit) {
+    /// Removes selected markers, and returns the events no remaining marker represents.
+    pub fn remove_selected_markers(&mut self, _permit: MarkerEditPermit) -> OrphanedEvents {
         let removed_active = self
             .markers
             .selected()
             .filter(|marker| marker.is_event && marker.active)
             .filter_map(|marker| marker.event_hash.clone())
-            .collect::<std::collections::HashSet<_>>();
+            .collect::<HashSet<_>>();
         let removed = self
             .markers
             .selected()
@@ -429,11 +439,11 @@ impl AppState {
                 marker.active = true;
             }
         }
-        self.queue_orphaned_event_hashes(removed);
+        self.orphaned_events(removed)
     }
 
-    /// Removes every marker and queues each canonical event exactly once.
-    pub fn clear_markers(&mut self, _permit: MarkerEditPermit) {
+    /// Removes every marker, and returns every event they represented.
+    pub fn clear_markers(&mut self, _permit: MarkerEditPermit) -> OrphanedEvents {
         let removed = self
             .markers
             .iter()
@@ -441,21 +451,24 @@ impl AppState {
             .filter_map(|marker| marker.event_hash.clone())
             .collect::<Vec<_>>();
         self.markers.clear();
-        self.queue_orphaned_event_hashes(removed);
+        self.orphaned_events(removed)
     }
 
-    fn queue_orphaned_event_hashes(&mut self, removed: Vec<String>) {
+    /// The `removed` event hashes that no remaining marker represents, each once.
+    fn orphaned_events(&self, removed: Vec<String>) -> OrphanedEvents {
         let retained = self
             .markers
             .iter()
             .filter(|marker| marker.is_event)
-            .filter_map(|marker| marker.event_hash.clone())
-            .collect::<std::collections::HashSet<_>>();
-        for event_hash in removed {
-            if !retained.contains(&event_hash) && !self.remove_event_hashes.contains(&event_hash) {
-                self.remove_event_hashes.push(event_hash);
-            }
-        }
+            .filter_map(|marker| marker.event_hash.as_deref())
+            .collect::<HashSet<_>>();
+        let event_hashes = removed
+            .into_iter()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .filter(|event_hash| !retained.contains(event_hash.as_str()))
+            .collect();
+        OrphanedEvents { event_hashes }
     }
 
     /// Whether a rule is drawn between rows: the user's choice if they made one,
@@ -735,24 +748,24 @@ mod tests {
         assert_eq!(state.marker_info().and_then(|info| info.kind), Some(3));
 
         // A stale hover identity must not retain details or attach to a reused slot.
-        state.remove_selected_markers(MarkerEditPermit(()));
+        let _orphaned = state.remove_selected_markers(MarkerEditPermit(()));
         state.markers.insert(event("replacement", false));
         assert_eq!(state.markers.summary().single_selected, None);
         assert_eq!(state.marker_info(), None);
     }
 
     #[test]
-    fn marker_deletion_queues_only_hashes_without_a_remaining_event() {
+    fn marker_deletion_orphans_only_hashes_without_a_remaining_event() {
         let mut state = AppState::default();
         let id = state.markers.insert(event("shared", true));
         state.markers.set_selected(id, true);
         state.markers.insert(event("shared", false));
 
-        state.remove_selected_markers(MarkerEditPermit(()));
+        let orphaned = state.remove_selected_markers(MarkerEditPermit(()));
 
         // A duplicate event marker still represents the canonical event.
         assert_eq!(state.markers.len(), 1);
-        assert_eq!(state.remove_event_hashes, Vec::<String>::new());
+        assert_eq!(orphaned.event_hashes, Vec::<String>::new());
         assert!(
             state
                 .markers
@@ -762,18 +775,19 @@ mod tests {
         );
 
         state.markers.select_all();
-        state.remove_selected_markers(MarkerEditPermit(()));
+        let orphaned = state.remove_selected_markers(MarkerEditPermit(()));
 
-        // Removing the final, active marker queues one canonical deletion.
+        // Removing the final, active marker orphans its canonical event.
         assert!(state.markers.is_empty());
-        assert_eq!(state.remove_event_hashes, ["shared"]);
+        assert_eq!(orphaned.event_hashes, ["shared"]);
 
         state.markers.insert(event("other", false));
+        state.markers.insert(event("other", false));
         state.markers.insert(Marker::new(1.0, 1.0, 0));
-        state.clear_markers(MarkerEditPermit(()));
+        let orphaned = state.clear_markers(MarkerEditPermit(()));
 
-        // Clear-all queues its event while plain markers have no registry state.
+        // Clear-all orphans each event once, while plain markers have no registry state.
         assert!(state.markers.is_empty());
-        assert_eq!(state.remove_event_hashes, ["shared", "other"]);
+        assert_eq!(orphaned.event_hashes, ["other"]);
     }
 }
