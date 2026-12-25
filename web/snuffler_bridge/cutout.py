@@ -167,7 +167,7 @@ def prepare_cutout(
                         if trace.meta and trace.meta.get("tabu", False):
                             continue
                         y = trace.get_ydata()
-                        trace.set_ydata(y - np.mean(y))
+                        trace.set_ydata(y - np.mean(y[np.isfinite(y)]))
 
                 for trace in traces:
                     if not (trace.meta and trace.meta.get("tabu", False)):

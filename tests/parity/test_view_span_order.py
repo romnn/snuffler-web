@@ -270,9 +270,12 @@ def test_only_the_channels_of_the_track_page_are_processed() -> None:
     np.testing.assert_array_equal(rotated, stack.reshape(6, -1)[4])
 
 
+@pytest.mark.parametrize("demean", [False, True])
 @pytest.mark.parametrize("absolute", [False, True])
 @pytest.mark.parametrize("integrate", [False, True])
-def test_undefined_waterfall_samples_are_transparent(absolute: bool, integrate: bool) -> None:
+def test_undefined_waterfall_samples_are_transparent(
+    absolute: bool, integrate: bool, demean: bool
+) -> None:
     # An annotation trace of the SeisBench picker is undefined at both ends.
     samples = np.sin(np.arange(2000) * 0.05)
     blinded = samples.copy()
@@ -294,6 +297,7 @@ def test_undefined_waterfall_samples_are_transparent(absolute: bool, integrate: 
                 mode="waterfall",
                 waterfall_absolute_amplitudes=absolute,
                 waterfall_integrate=integrate,
+                demean=demean,
                 track_count=2,
                 adaptive_visible_length=True,
             )
@@ -305,9 +309,11 @@ def test_undefined_waterfall_samples_are_transparent(absolute: bool, integrate: 
 
     np.testing.assert_array_equal(waveform, rows(samples)[0], "the other row is untouched")
     if not absolute:
-        # Undefined samples do not enter the row's scale, so the rest looks as if they were zero.
+        # Undefined samples enter neither the row's mean nor its scale, so the rest looks as if
+        # they had no amplitude.
         # Absolute amplitudes also stretch the colours from the smallest one drawn.
-        padded = rows(np.nan_to_num(blinded))[1]
+        silence = float(np.nanmean(blinded)) if demean else 0.0
+        padded = rows(np.nan_to_num(blinded, nan=silence))[1]
         np.testing.assert_array_equal(annotation[300:-300], padded[300:-300])
 
 
