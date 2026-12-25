@@ -10,6 +10,7 @@ import {
 } from "../web/proto/snuffler_web_proto/bridge_pb.js";
 import { CommandRequestSchema } from "../web/proto/snuffler_web_proto/data_pb.js";
 import { FigureRequestSchema } from "../web/proto/snuffler_web_proto/figure_pb.js";
+import { ViewParamsSchema } from "../web/proto/snuffler_web_proto/view_pb.js";
 import {
   BridgeMethod,
   type BridgeMethodId,
@@ -464,6 +465,43 @@ async function checkFigures(page: Page): Promise<void> {
   console.log("ok   opening panels is idle; Run renders two distinct figure kinds");
 }
 
+// Needs the figure windows that checkFigures leaves open, and drags where none of them covers the
+// traces.
+// Every frame of a drag shows another time window, and only the last one is worth a figure.
+async function checkFiguresFollowDrag(page: Page): Promise<void> {
+  const before = await page.evaluate(() => window.__activityProbe.requests.length);
+  const frames = 40;
+  await page.mouse.move(1260, 650);
+  await page.mouse.down();
+  for (let frame = 1; frame <= frames; frame += 1) {
+    await page.mouse.move(1260 - 7 * frame, 650);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  }
+  await page.mouse.up();
+  await page.getByText(/^Rendering figure/).waitFor({ state: "hidden", timeout: 60_000 });
+  await waitForAppReady(page);
+
+  const requests = await page.evaluate(
+    (start) => window.__activityProbe.requests.slice(start),
+    before
+  );
+  const lastView = requests.filter((request) => request.method === BridgeMethod.getView).at(-1);
+  assert.ok(lastView, "the drag has to move the view");
+  const view = fromBinary(ViewParamsSchema, new Uint8Array(lastView.request));
+  const renders = requests
+    .filter((request) => request.method === BridgeMethod.renderFigure)
+    .map((request) => fromBinary(FigureRequestSchema, new Uint8Array(request.request)));
+  for (const kind of ["ampspec", "spectrogram"]) {
+    const figures = renders.filter((figure) => figure.kind === kind);
+    assert.ok(
+      figures.length < frames / 2,
+      `${figures.length} ${kind} renders for a drag of ${frames} frames`
+    );
+    assert.equal(figures.at(-1)?.params?.view?.tmin, view.tmin, `${kind} shows the last window`);
+  }
+  console.log("ok   figure windows skip the frames of a drag and end on its last window");
+}
+
 async function checkWorkerDeath(page: Page): Promise<void> {
   await startCall(page, "crash", "activity-crash-probe", "900002");
   await waitForPhase(page, 900002n, "activity crash probe entered");
@@ -553,6 +591,7 @@ try {
   await checkBundleHoldsMarkerEdits(page);
   await checkRemovalPrecedesSameFrameWork(page);
   await checkFigures(page);
+  await checkFiguresFollowDrag(page);
   await checkWorkerDeath(page);
   console.log("all real-worker activity checks passed");
 } catch (error) {
