@@ -31,6 +31,8 @@ tasks:
   test:parity:unit:
     desc: "unit tests for the parity harness's own enforcement (gaps.evaluate, Register.load, the reload keep-list)"
     dir: "{{.ROOT_DIR}}"
+    # The tests do not import pyrocko, but uv reads its metadata to check the lockfile.
+    deps: ["fetch:pyrocko"]
     cmds:
       # prettier-ignore
       - >

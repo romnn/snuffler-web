@@ -43,3 +43,26 @@ jobs:
         run: task test:fc
       - name: Doc-tests
         run: task test:doc
+
+  # The Python bridge decides which waveforms appear on screen.
+  # Its tests run it against pyrocko at the pinned commit, built from source.
+  bridge:
+    name: Python bridge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          auto_update: true
+          install: false
+          cache: true
+          env: false
+      - run: mise install task python bun uv buf protoc
+      # test:parity:bridge runs `buf generate`, whose protoc-gen-es resolves from node_modules.
+      - name: Install JS deps (protobuf plugin)
+        run: bun install --frozen-lockfile
+      - name: Parity harness tests
+        run: task test:parity:unit
+      - name: Bridge tests
+        run: task test:parity:bridge
