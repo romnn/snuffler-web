@@ -205,7 +205,7 @@ fn on_message(
     // An incomplete trailing packet waits here for the next message.
     let frame_buffer = Rc::new(RefCell::new(Vec::new()));
     let next_seq = Rc::new(Cell::new(0_u64));
-    // Closes the stream on a framing failure and reports it, once.
+    // Closes the stream on a refused handshake or a framing failure and reports it, once.
     let fail = {
         let inner = inner.clone();
         let repaint = repaint.clone();

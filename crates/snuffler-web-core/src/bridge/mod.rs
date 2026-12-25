@@ -237,10 +237,8 @@ struct ViewRequests {
     in_flight: Option<InFlightView>,
     /// The window the frontend wants next; `None` once it is applied or in flight.
     desired_params: Option<ViewParams>,
-    /// The params of the view on screen.
+    /// The params of the view on screen, or `None` once the data behind it changed.
     applied_params: Option<ViewParams>,
-    /// Bumped by every invalidation, so a reply to a forgotten request is dropped.
-    generation: u64,
     /// The sequence number of the last issued request; Python echoes it back.
     last_sequence: u64,
     /// The newest Python session generation a reply carried.
@@ -253,8 +251,11 @@ struct ViewRequests {
 /// The one `GetView` the view lane runs.
 struct InFlightView {
     job: JobHandle,
-    /// The canonical params, without the per-request sequence number.
-    params: ViewParams,
+    /// The sequence number its reply has to echo.
+    sequence: u64,
+    /// The canonical params, without the per-request sequence number, or `None` once the
+    /// data behind them changed, so that the same window is requested again.
+    params: Option<ViewParams>,
 }
 
 /// Schedules frontend redraws after asynchronous bridge work completes.

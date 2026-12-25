@@ -6,14 +6,18 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::markers::MarkerBudget;
 
 use super::proto::pb;
 use super::{
-    ActiveEventResult, BridgeError, BundleAbout, BundleView, DatasetNote, Inner, Outcome,
-    ReloadError, ReloadSourceError, SceneMeta, SnufflingResult,
+    ActiveEventResult, BridgeError, BundleAbout, BundleView, CallError, DatasetNote, Inner,
+    Outcome, ReloadError, ReloadSourceError, SceneMeta, SnufflingResult, ViewData,
 };
+
+/// How long a failed view request waits before it is retried.
+const VIEW_RETRY_DELAY_S: f64 = 0.5;
 
 /// The marker budget every marker-producing request carries.
 pub(super) fn standard_marker_budget() -> pb::MarkerBudget {
@@ -146,19 +150,76 @@ impl Inner {
         self.map_request_generation = self.map_request_generation.wrapping_add(1);
     }
 
-    /// Forgets the requested view so the next frame dispatches a fresh one, while the
-    /// drawn view stays on screen until the replacement lands.
+    /// Installs the reply to the `GetView` with this sequence number.
+    ///
+    /// A reply that [`Self::clear_view`] no longer waits for is dropped, because it shows
+    /// the previous scene.
+    pub(super) fn install_view_reply(
+        &mut self,
+        reply: Result<ViewData, CallError>,
+        sequence: u64,
+        now_s: f64,
+    ) -> Result<(), BridgeError> {
+        let requests = &mut self.view_requests;
+        let Some(in_flight) = requests
+            .in_flight
+            .take_if(|in_flight| in_flight.sequence == sequence)
+        else {
+            return Ok(());
+        };
+        let view = match reply {
+            Ok(view) => view,
+            Err(err) => {
+                requests.retry_after_s = now_s + VIEW_RETRY_DELAY_S;
+                requests.desired_params = in_flight.params;
+                return Err(err.into());
+            }
+        };
+
+        // Staleness fences: the reply must answer this request, from the current session
+        if view.meta.view_sequence != sequence
+            || view.meta.session_generation < requests.python_session_generation
+        {
+            requests.desired_params = in_flight.params;
+            return Err(BridgeError::browser(
+                "applying a waveform view",
+                "stale view reply",
+            ));
+        }
+        requests.python_session_generation = view.meta.session_generation;
+        requests.retry_after_s = 0.0;
+
+        // Every reply that passed the fences is applied, even when a newer window is
+        // already desired or the data has changed since the request.
+        // During a continuous drag, or while a live stream delivers packets, that is true
+        // of every reply, and skipping them would freeze the canvas for as long as it lasts.
+        // The newer request still goes out, because it differs from `applied_params`.
+        requests.applied_params = in_flight.params;
+        if requests.desired_params == requests.applied_params {
+            requests.desired_params = None;
+        }
+        self.view = Some(Arc::new(view));
+        self.view_epoch += 1;
+        Ok(())
+    }
+
+    /// Requests the same window again, because the data behind it changed.
+    /// The drawn view stays on screen until a newer one lands, which may be the reply to
+    /// the request in flight.
     pub(super) fn invalidate_view_request(&mut self) {
         let requests = &mut self.view_requests;
         requests.applied_params = None;
-        requests.desired_params = None;
-        requests.in_flight = None;
-        requests.generation = requests.generation.wrapping_add(1);
+        if let Some(in_flight) = &mut requests.in_flight {
+            in_flight.params = None;
+        }
     }
 
+    /// Drops the drawn view, and the reply to a request in flight, with the scene they show.
     pub(super) fn clear_view(&mut self) {
         self.view = None;
-        self.invalidate_view_request();
+        self.view_requests.applied_params = None;
+        self.view_requests.desired_params = None;
+        self.view_requests.in_flight = None;
     }
 }
 
@@ -182,5 +243,82 @@ pub(super) fn settle_diagnostic(
             inner.borrow_mut().diagnostic = Some(error.clone());
             Err(error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use color_eyre::eyre;
+
+    use super::Inner;
+    use crate::activity::Operation;
+    use crate::bridge::proto::pb;
+    use crate::bridge::{InFlightView, ViewData, ViewMeta};
+
+    const SEQUENCE: u64 = 7;
+
+    /// A bridge that waits for the reply to its first view request.
+    fn requesting_inner() -> Inner {
+        let mut inner = Inner::default();
+        let job = inner
+            .activity
+            .submit(Operation::GetView, None, Vec::new(), 0.0)
+            .handle();
+        inner.view_requests.in_flight = Some(InFlightView {
+            job,
+            sequence: SEQUENCE,
+            params: Some(pb::ViewParams::default()),
+        });
+        inner
+    }
+
+    fn reply() -> ViewData {
+        ViewData {
+            meta: ViewMeta {
+                view_sequence: SEQUENCE,
+                ..ViewMeta::default()
+            },
+            ys: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_view_reply_settles_its_request() -> eyre::Result<()> {
+        let mut inner = requesting_inner();
+        inner.install_view_reply(Ok(reply()), SEQUENCE, 0.0)?;
+
+        assert!(inner.view.is_some());
+        assert_eq!(
+            inner.view_requests.applied_params,
+            Some(pb::ViewParams::default())
+        );
+        assert!(inner.view_requests.in_flight.is_none());
+        Ok(())
+    }
+
+    /// While packets arrive faster than a view computes, each one invalidates the view in
+    /// flight, so a canvas that waited for an undisturbed reply would never update.
+    #[test]
+    fn a_view_whose_data_changed_in_flight_is_drawn_and_requested_again() -> eyre::Result<()> {
+        let mut inner = requesting_inner();
+        inner.invalidate_view_request();
+        inner.install_view_reply(Ok(reply()), SEQUENCE, 0.0)?;
+
+        assert!(inner.view.is_some(), "the reply is drawn");
+        assert_eq!(
+            inner.view_requests.applied_params, None,
+            "and does not count as up to date"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_view_of_the_previous_scene_is_never_drawn() -> eyre::Result<()> {
+        let mut inner = requesting_inner();
+        inner.replace_scene(pb::SceneMeta::default());
+        inner.install_view_reply(Ok(reply()), SEQUENCE, 0.0)?;
+
+        assert!(inner.view.is_none());
+        Ok(())
     }
 }

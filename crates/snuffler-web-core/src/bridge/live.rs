@@ -125,8 +125,6 @@ pub(super) struct LiveIngestBatch {
     pub(super) source: String,
     pub(super) content: Vec<u8>,
     pub(super) seq: u64,
-    /// Browser time the batch arrived, in epoch seconds.
-    pub(super) received_s: f64,
 }
 
 /// Batches that arrived while an ingest was in flight, coalesced into the next one.
