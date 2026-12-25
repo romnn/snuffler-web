@@ -16,6 +16,11 @@
 - MiniSEED files whose records leave the sequence number blank load however they are opened: a
   file whose content names no format is read as MiniSEED when it is named `.mseed`, `.msd` or
   `.seed`. A file still loads as what its content is, whatever its name.
+- Moving the canvas while Python is busy for more than 30 seconds no longer restarts Python, which
+  lost all loaded data. Neither does a view that takes that long itself. The status line offers
+  "Restart Python" when any work looks stuck, also while it shows another job.
+- An open figure window asks for one figure at a time. Dragging the canvas or following a live stream
+  used to queue one for every frame, which filled the queue and refused other work.
 - A dataset bundle that replaces the session stops the watch on the files it replaced, also when
   it was dropped or picked in a browser without the File System Access API.
 - A screen reader names the STA/LTA detector's variant options "centered" and "right", in a group

@@ -544,14 +544,12 @@ impl Bridge {
             .map_or(0, |slot| slot.generation)
     }
 
-    /// Returns the ledger handle behind a pending figure render.
+    /// Returns the ledger handle behind a queued or running figure render.
     #[must_use]
     pub fn figure_job(&self, kind: &str) -> Option<JobHandle> {
-        self.inner
-            .borrow()
-            .figures
-            .get(kind)
-            .and_then(|slot| slot.job)
+        let inner = self.inner.borrow();
+        let job = inner.figures.get(kind)?.job?;
+        (!inner.activity.is_terminal(job)).then_some(job)
     }
 
     /// The latest rendered figure for a kind (PNG bytes or an error string).
@@ -702,6 +700,27 @@ mod tests {
         assert!(replacement.generation > first);
         assert_eq!(replacement.data.png, [2]);
         Ok(())
+    }
+
+    /// A figure window asks for its next render once the last one is settled, also when the
+    /// user cancelled it before it ran.
+    #[test]
+    fn a_settled_figure_render_is_no_longer_pending() {
+        let bridge = Bridge::new(Repaint::new(|| {}, |_| {}));
+        let render = {
+            let mut inner = bridge.inner.borrow_mut();
+            let render = inner
+                .activity
+                .submit(Operation::RenderFigure, None, Vec::new(), 0.0)
+                .handle();
+            inner.figures.entry("ampspec".to_owned()).or_default().job = Some(render);
+            render
+        };
+        assert_eq!(bridge.figure_job("ampspec"), Some(render));
+
+        let _disposition = bridge.cancel(render);
+
+        assert_eq!(bridge.figure_job("ampspec"), None);
     }
 
     /// A watched-file poll that finds nothing to do, or reloads a changed file, keeps

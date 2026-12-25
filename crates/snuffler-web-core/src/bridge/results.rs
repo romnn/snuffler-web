@@ -41,7 +41,7 @@ pub(super) struct FigureSlot {
     pub(super) data: FigureData,
     /// Bumped on every render, so the frontend decodes the PNG only when it changed.
     pub(super) generation: u64,
-    /// The pending render the window shows a spinner for.
+    /// The last render asked for, which the ledger may have settled since.
     pub(super) job: Option<JobHandle>,
 }
 

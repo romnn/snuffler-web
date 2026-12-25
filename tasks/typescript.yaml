@@ -21,7 +21,7 @@ tasks:
       - task: test:bridge:unit
 
   test:bridge:unit:
-    desc: "check worker lifecycle and request deadlines with a deterministic clock"
+    desc: "check the worker lifecycle with a deterministic clock"
     dir: "{{.ROOT_DIR}}"
     cmds:
       - bun tests/bridge_runtime_validate.ts

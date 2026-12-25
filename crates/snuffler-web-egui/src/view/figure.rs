@@ -103,7 +103,7 @@ impl FigureWindows {
                                 && params.snufflings == Some(session.snufflings.params())
                         })
                 });
-        if !fresh {
+        if !fresh && may_render(&session.bridge, kind) {
             let request = FigureRequest {
                 kind: kind.to_owned(),
                 params: Some(session.snuffling_params(800)),
@@ -160,12 +160,12 @@ impl FigureWindows {
         };
         let bridge_has_request =
             bridge.figure("beachball").is_some() || bridge.figure_job("beachball").is_some();
-        if !bridge_has_request
-            || self
+        let fresh = bridge_has_request
+            && self
                 .requests
                 .get("beachball")
-                .is_none_or(|(_, cached)| cached != &request)
-        {
+                .is_some_and(|(_, cached)| cached == &request);
+        if !fresh && may_render(bridge, "beachball") {
             self.submit_request(bridge, 0, request);
         }
 
@@ -180,13 +180,6 @@ impl FigureWindows {
     }
 
     fn submit_request(&mut self, bridge: &Bridge, generation: u64, request: FigureRequest) {
-        // A restarting runtime will repaint on recovery; do not flood the ledger with rejections.
-        if matches!(
-            bridge.activity_snapshot().runtime,
-            RuntimeState::Restarting | RuntimeState::Failed(_)
-        ) {
-            return;
-        }
         if matches!(
             bridge.render_figure(request.clone()),
             Submission::Accepted(_) | Submission::Joined(_)
@@ -195,6 +188,20 @@ impl FigureWindows {
                 .insert(request.kind.clone(), (generation, request));
         }
     }
+}
+
+/// Whether a window whose figure is out of date may ask for a new one in this frame.
+///
+/// It waits for its own render in flight, because during a drag or a live stream every frame
+/// wants another figure and only the last one counts.
+/// It also waits for a restarting runtime, which would reject every request.
+/// Both repaint once they are done.
+fn may_render(bridge: &Bridge, kind: &str) -> bool {
+    bridge.figure_job(kind).is_none()
+        && !matches!(
+            bridge.activity_snapshot().runtime,
+            RuntimeState::Restarting | RuntimeState::Failed(_)
+        )
 }
 
 /// Per-kind cache of the decoded figure texture, refreshed only when the bridge's

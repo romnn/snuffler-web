@@ -89,6 +89,7 @@ Object.assign(globalThis, {
 const bridge: {
   call(method: BridgeMethodId, request: Uint8Array, jobId: bigint): Promise<unknown>;
   currentRuntimeEpoch(): number;
+  restartRuntime(reason: string): number;
 } = await import(new URL("../web/bridge.ts", import.meta.url).href);
 const currentWorker = (): WorkerStub => {
   const worker = WorkerStub.instances.at(-1);
@@ -98,7 +99,7 @@ const currentWorker = (): WorkerStub => {
 let nextJobId = 1n;
 
 {
-  // Both non-cancellable methods can be posted while a cold boot exceeds 30 seconds.
+  // Requests posted during a slow boot wait for it, and their replies settle them.
   const view = bridge.call(BridgeMethod.getView, new Uint8Array(), nextJobId++);
   const examples = bridge.call(BridgeMethod.listExamples, new Uint8Array(), nextJobId++);
   const worker = currentWorker();
@@ -107,49 +108,27 @@ let nextJobId = 1n;
   assert.equal(bridge.currentRuntimeEpoch(), epoch);
   assert.equal(worker.terminated, false);
   worker.ready();
-  clock.advance(29_999);
-  assert.equal(worker.terminated, false);
   for (const request of worker.requests) worker.reply(request);
   await Promise.all([view, examples]);
-  clock.advance(60_000);
-  assert.equal(bridge.currentRuntimeEpoch(), epoch);
-  assert.equal(clock.timers.size, 0, "replies clear both request timers and the boot timer");
+  assert.equal(clock.timers.size, 0, "a booted worker has no deadline left");
 }
 
 {
-  // A ready worker that fails to answer still times out, even if it repeats runtimeInfo.
+  // A view that waits behind a long job, or takes long itself, never costs the session.
   const worker = currentWorker();
   const epoch = bridge.currentRuntimeEpoch();
-  const request = bridge.call(BridgeMethod.getView, new Uint8Array(), nextJobId++);
-  const failure = assert.rejects(request, /GetView exceeded 30000 ms/);
-  clock.advance(20_000);
-  worker.ready();
-  clock.advance(9_999);
+  const job = bridge.call(BridgeMethod.renderFigure, new Uint8Array(), nextJobId++);
+  const view = bridge.call(BridgeMethod.getView, new Uint8Array(), nextJobId++);
+  clock.advance(3_600_000);
   assert.equal(worker.terminated, false);
-  clock.advance(1);
-  await failure;
-  assert.equal(worker.terminated, true);
-  assert.equal(bridge.currentRuntimeEpoch(), epoch + 1);
-}
-
-{
-  // Replacement epochs wait for their own boot, then get the full response deadline.
-  const worker = currentWorker();
-  const epoch = bridge.currentRuntimeEpoch();
-  const request = bridge.call(BridgeMethod.listExamples, new Uint8Array(), nextJobId++);
-  const failure = assert.rejects(request, /ListExamples exceeded 30000 ms/);
-  clock.advance(45_000);
-  assert.equal(worker.terminated, false);
-  worker.ready();
-  clock.advance(29_999);
   assert.equal(bridge.currentRuntimeEpoch(), epoch);
-  clock.advance(1);
-  await failure;
-  assert.equal(worker.terminated, true);
+  for (const request of worker.requests.slice(-2)) worker.reply(request);
+  await Promise.all([job, view]);
+  bridge.restartRuntime("next check");
 }
 
 {
-  // Deferring request deadlines must not remove the independent five-minute boot bound.
+  // A worker that never finishes booting is replaced after five minutes.
   const worker = currentWorker();
   const request = bridge.call(BridgeMethod.getView, new Uint8Array(), nextJobId++);
   const failure = assert.rejects(request, /timed out during boot/);
@@ -206,4 +185,4 @@ let nextJobId = 1n;
 
 // The stub has no background worker; clear its remaining synthetic boot timer.
 clock.timers.clear();
-console.log("all bridge-runtime deadline checks passed");
+console.log("all bridge-runtime checks passed");
