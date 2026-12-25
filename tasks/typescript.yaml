@@ -19,6 +19,13 @@ tasks:
       - bun tests/compute_budget_validate.ts
       - task: test:isolation:unit
       - task: test:bridge:unit
+      - task: test:files:unit
+
+  test:files:unit:
+    desc: "check which opened files a reload reads again, with an in-memory directory"
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - bun tests/browser_files_validate.ts
 
   test:bridge:unit:
     desc: "check worker lifecycle and request deadlines with a deterministic clock"

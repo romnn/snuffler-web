@@ -5,6 +5,7 @@
 //! the view, and every replacement bumps the generation its consumer polls.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::markers::MarkerBudget;
@@ -53,27 +54,47 @@ impl Inner {
     }
 
     /// Settles a finished browser file load, picked, reloaded or polled in the
-    /// background, from the sources that failed and how many files it committed.
-    ///
-    /// Success clears only an earlier file-load failure, which this load resolves.
-    /// Any other diagnostic, such as why a live stream stopped, stays on screen, since
-    /// a watched-file poll runs every second and would otherwise wipe it at once.
+    /// background, from the sources it loaded, the ones that failed, and how many files
+    /// it committed.
     pub(super) fn finish_file_load(
         &mut self,
+        loaded: &HashSet<String>,
         failures: Vec<ReloadSourceError>,
         committed: u32,
     ) -> Result<Outcome, BridgeError> {
-        if failures.is_empty() {
-            self.clear_file_load_diagnostic();
-            return Ok(Outcome::Succeeded);
+        let failed = !failures.is_empty();
+        self.report_file_load(loaded, failures);
+        match &self.diagnostic {
+            Some(error) if failed && committed == 0 => Err(error.clone()),
+            _ => Ok(Outcome::Succeeded),
         }
-        let error = BridgeError::from(ReloadError { failures });
-        self.diagnostic = Some(error.clone());
-        if committed == 0 {
-            Err(error)
-        } else {
-            Ok(Outcome::Succeeded)
+    }
+
+    /// Updates the diagnostic with the sources a file load loaded and the ones that failed.
+    ///
+    /// A watched-file poll runs every second and reads only the files that changed, so it
+    /// keeps what it did not settle: an earlier failure of another file, or why a live
+    /// stream stopped.
+    pub(super) fn report_file_load(
+        &mut self,
+        loaded: &HashSet<String>,
+        mut failures: Vec<ReloadSourceError>,
+    ) {
+        match &self.diagnostic {
+            Some(BridgeError::Reload(earlier)) => {
+                let unsettled = earlier.failures.iter().filter(|earlier| {
+                    !loaded.contains(&earlier.source_id)
+                        && failures
+                            .iter()
+                            .all(|failure| failure.source_id != earlier.source_id)
+                });
+                let unsettled: Vec<_> = unsettled.cloned().collect();
+                failures.extend(unsettled);
+            }
+            Some(_) if failures.is_empty() => return,
+            _ => {}
         }
+        self.diagnostic = (!failures.is_empty()).then(|| ReloadError { failures }.into());
     }
 
     /// Clears the diagnostic when it reports a failed file load, and keeps any other.
@@ -106,6 +127,14 @@ impl Inner {
         }
         self.snuffling = Some(result);
         self.snuffling_generation = self.snuffling_generation.wrapping_add(1);
+    }
+
+    /// Installs the report of loaded stations or responses.
+    /// The sort order, the track labels and deconvolution depend on them, so the view is
+    /// requested again.
+    pub(super) fn install_station_metadata(&mut self, result: SnufflingResult) {
+        self.install_snuffling_result(result);
+        self.invalidate_view_request();
     }
 
     /// Shows `text` as a snuffling result with no markers.

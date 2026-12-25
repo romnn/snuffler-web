@@ -661,6 +661,7 @@ mod web;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::sync::Arc;
 
     use color_eyre::eyre::{self, OptionExt as _};
@@ -721,8 +722,8 @@ mod tests {
 
         // A poll that reloads one changed file, then one that finds no change
         inner.install_waveform_content(pb::LoadBytesResult::default());
-        let changed = inner.finish_file_load(Vec::new(), 1)?;
-        let unchanged = inner.finish_file_load(Vec::new(), 0)?;
+        let changed = inner.finish_file_load(&HashSet::from(["a".to_owned()]), Vec::new(), 1)?;
+        let unchanged = inner.finish_file_load(&HashSet::new(), Vec::new(), 0)?;
 
         assert!(
             matches!(
@@ -745,30 +746,66 @@ mod tests {
         Ok(())
     }
 
-    /// A file load that succeeds clears the failure an earlier file load left, which it
-    /// resolves.
+    /// A failed file stays named until it loads: polls that read other files, or none,
+    /// keep it, and one in which another file fails names both.
     #[test]
-    fn a_successful_file_load_clears_an_earlier_file_load_failure() -> eyre::Result<()> {
+    fn a_file_load_failure_stays_until_the_file_loads() -> eyre::Result<()> {
+        let failure = |source_id: &str| ReloadSourceError {
+            source_id: source_id.to_owned(),
+            name: format!("{source_id}.mseed"),
+            reason: ReloadFailureReason::BrowserRead {
+                detail: "gone".to_owned(),
+            },
+        };
+        let failed = |inner: &Inner| match &inner.diagnostic {
+            Some(BridgeError::Reload(error)) => error
+                .failures
+                .iter()
+                .map(|failure| failure.source_id.clone())
+                .collect(),
+            _ => Vec::new(),
+        };
         let mut inner = Inner {
             diagnostic: Some(
                 ReloadError {
-                    failures: vec![ReloadSourceError {
-                        source_id: "a".to_owned(),
-                        name: "a.mseed".to_owned(),
-                        reason: ReloadFailureReason::BrowserRead {
-                            detail: "gone".to_owned(),
-                        },
-                    }],
+                    failures: vec![failure("a")],
                 }
                 .into(),
             ),
             ..Default::default()
         };
 
-        inner.finish_file_load(Vec::new(), 1)?;
+        inner.finish_file_load(&HashSet::new(), Vec::new(), 0)?;
+        inner.finish_file_load(&HashSet::from(["b".to_owned()]), Vec::new(), 1)?;
+        assert_eq!(failed(&inner), ["a"]);
 
-        assert!(inner.diagnostic.is_none(), "the old failure is resolved");
+        inner.finish_file_load(&HashSet::from(["c".to_owned()]), vec![failure("b")], 1)?;
+        assert_eq!(failed(&inner), ["b", "a"]);
+
+        let repeated = inner.finish_file_load(&HashSet::new(), vec![failure("b")], 0);
+        assert!(repeated.is_err(), "a poll that loads nothing fails");
+        assert_eq!(failed(&inner), ["b", "a"]);
+
+        let both = HashSet::from(["a".to_owned(), "b".to_owned()]);
+        inner.finish_file_load(&both, Vec::new(), 2)?;
+        assert_eq!(failed(&inner), Vec::<String>::new());
         Ok(())
+    }
+
+    /// Stations and responses change how the same window is sorted, labelled and deconvolved,
+    /// so it is requested again, while the drawn traces stay until the new ones land.
+    #[test]
+    fn station_metadata_requests_the_drawn_window_again() {
+        let mut inner = Inner {
+            view: Some(Arc::default()),
+            ..Default::default()
+        };
+        inner.view_requests.applied_params = Some(pb::ViewParams::default());
+
+        inner.install_station_metadata(pb::SnufflingResult::default());
+
+        assert_eq!(inner.view_requests.applied_params, None);
+        assert!(inner.view.is_some());
     }
 
     /// A bundle retires the live session that was current when it was asked for, but
