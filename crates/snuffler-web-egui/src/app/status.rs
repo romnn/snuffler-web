@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use snuffler_web_core::activity::{
-    CancellationCapability, JobError, JobHandle, JobRecord, JobState, Operation, Outcome, Progress,
-    RuntimeState,
+    CancellationCapability, JobError, JobHandle, JobRecord, JobState, Lane, Operation, Outcome,
+    Progress, RuntimeState,
 };
 
 use snuffler_web_core::state::AppState;
@@ -47,13 +47,17 @@ impl App {
         });
     }
 
-    /// The Cancel and Restart Python buttons beside the status line, when the
-    /// active job or the runtime is in a state the user can act on.
+    /// The Cancel button for the active job and the Restart Python button for a stuck
+    /// worker, beside the status line.
+    ///
+    /// Any job may be the stuck one: a job that waits for a stuck view is shown in front of it.
     fn show_recovery_actions(
         &mut self,
         ui: &mut egui::Ui,
         runtime: &RuntimeState,
+        jobs: &[(JobHandle, JobRecord)],
         active: Option<(JobHandle, &JobRecord)>,
+        now_s: f64,
     ) {
         // A failed runtime does not recreate workers on its own (a persistent boot
         // failure would loop forever), so recovery needs a button here.
@@ -61,9 +65,10 @@ impl App {
         {
             self.session.bridge.restart_runtime();
         }
-        if matches!(runtime, RuntimeState::Ready)
-            && let Some((handle, record)) = active
-        {
+        if !matches!(runtime, RuntimeState::Ready) {
+            return;
+        }
+        if let Some((handle, record)) = active {
             let queued = matches!(record.state(), JobState::Queued);
             let cancellable = queued
                 || (record.operation().activity().cancellation
@@ -72,25 +77,11 @@ impl App {
             if cancellable && ui.small_button("Cancel").clicked() {
                 let _disposition = self.session.bridge.cancel(handle);
             }
-            // Restarting is the recovery of last resort, so it appears only for
-            // a cancellation the worker stopped honoring, or a non-cancellable
-            // rpc running long enough to look wedged — that one has no Cancel
-            // button and would otherwise hold the job lane with no way out
-            // short of a page reload.
-            let stuck = match record.state() {
-                JobState::Cancelling { since_s, .. } => {
-                    js_sys::Date::now() / 1000.0 - since_s > 5.0
-                }
-                JobState::Running { since_s, .. } => {
-                    record.operation().activity().cancellation
-                        == CancellationCapability::NotSupported
-                        && js_sys::Date::now() / 1000.0 - since_s > 30.0
-                }
-                _ => false,
-            };
-            if stuck && ui.small_button("Restart Python").clicked() {
-                self.session.bridge.restart_runtime();
-            }
+        }
+        if jobs.iter().any(|(_, record)| looks_stuck(record, now_s))
+            && ui.small_button("Restart Python").clicked()
+        {
+            self.session.bridge.restart_runtime();
         }
     }
 
@@ -109,7 +100,7 @@ impl App {
         let active = active_job(jobs, now_s);
         // Reserve recovery buttons at the right edge before a long message truncates.
         ui.push_id("recovery_actions", |ui| {
-            self.show_recovery_actions(ui, &runtime, active);
+            self.show_recovery_actions(ui, &runtime, jobs, active, now_s);
         });
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let (status, urgency) = ui
@@ -340,6 +331,25 @@ fn readout_link(ui: &mut egui::Ui, text: egui::RichText) -> egui::Response {
         );
     }
     response
+}
+
+/// Whether a job is reason enough to offer a restart of Python, which loses all loaded data.
+///
+/// That is a cancellation the worker stopped honoring, or an rpc that cannot be cancelled and
+/// has run long enough to look wedged, which would otherwise hold its lane with no way out
+/// short of a page reload.
+fn looks_stuck(record: &JobRecord, now_s: f64) -> bool {
+    let activity = record.operation().activity();
+    if activity.lane == Lane::Local {
+        return false;
+    }
+    match record.state() {
+        JobState::Cancelling { since_s, .. } => now_s - since_s > 5.0,
+        JobState::Running { since_s, .. } => {
+            activity.cancellation == CancellationCapability::NotSupported && now_s - since_s > 30.0
+        }
+        _ => false,
+    }
 }
 
 fn active_job(jobs: &[(JobHandle, JobRecord)], now_s: f64) -> Option<(JobHandle, &JobRecord)> {

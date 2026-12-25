@@ -8,17 +8,10 @@ impl Bridge {
     /// in Pyodide and store the resulting PNG for the matching figure window.
     /// Keyed by `request.kind`, so several figure windows can be open at once.
     pub fn render_figure(&self, request: FigureRequest) -> Submission {
-        // No slot-level short circuit here: the ledger's DEDUP policy on the
-        // encoded request already joins identical work, and a same-kind
-        // request with different params must queue, not silently join.
-        // Joining it would leave the window showing the old figure forever.
         let kind = request.kind.clone();
         let inner = self.inner.clone();
         let dedup_key = request.encode_to_vec();
         let slot_kind = kind.clone();
-        // Filled in once the ledger has minted the handle, before the work can run.
-        let own_job = Rc::new(Cell::new(None));
-        let work_own_job = own_job.clone();
         let submission = submit_job(
             self.inner.clone(),
             self.repaint.clone(),
@@ -26,16 +19,8 @@ impl Bridge {
             Some(kind.clone()),
             dedup_key,
             async move {
-                let rendered = client().render_figure(request).await;
-                let mut state = inner.borrow_mut();
-                // A queued successor may already own the slot's spinner.
-                if let Some(slot) = state.figures.get_mut(&slot_kind)
-                    && slot.job == work_own_job.get()
-                {
-                    slot.job = None;
-                }
-                let figure = rendered?;
-                state.install_figure(
+                let figure = client().render_figure(request).await?;
+                inner.borrow_mut().install_figure(
                     slot_kind,
                     FigureData {
                         png: figure.png,
@@ -46,7 +31,6 @@ impl Bridge {
             },
         );
         if let Submission::Accepted(handle) | Submission::Joined(handle) = submission {
-            own_job.set(Some(handle));
             self.inner.borrow_mut().figures.entry(kind).or_default().job = Some(handle);
         }
         submission

@@ -313,7 +313,7 @@ def typescript_methods(methods: list[dict[str, Any]]) -> str:
     ts += [
         "} as const;",
         "",
-        "// The localName of a BridgeService rpc (what rpc() accepts).",
+        "// The localName of a BridgeService rpc.",
         "export type BridgeMethodName = keyof typeof BridgeMethod;",
         "",
         "// The canonical gRPC id of a BridgeService rpc: a closed union of the literal id",

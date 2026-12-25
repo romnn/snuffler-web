@@ -33,7 +33,11 @@ import {
   resolveUrl,
   startPyodidePrefetch,
 } from "./pyodide_prefetch.js";
-import { BridgeActivity, BridgeMethod, type ActivityMeta } from "./rpc.js";
+import {
+  BridgeActivity,
+  BridgeMethod,
+  type ActivityMeta,
+} from "./proto/snuffler_web_proto/bridge_methods.js";
 import { WORKER_RELOAD_SNUFFLINGS } from "./worker_command.js";
 import {
   BOOT_SPAN,

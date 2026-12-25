@@ -1,6 +1,6 @@
 // The messages between the page (web/bridge.ts) and the Pyodide worker
 // (web/bridge_worker.ts).
-import type { BridgeMethodId } from "./rpc.js";
+import type { BridgeMethodId } from "./proto/snuffler_web_proto/bridge_methods.js";
 import type { WorkerCommand } from "./worker_command.js";
 
 export type WorkerRequestMethod = BridgeMethodId | WorkerCommand;

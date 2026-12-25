@@ -25,7 +25,7 @@ import {
   createExecutionControl,
   requestCancellation,
 } from "./execution_control.js";
-import { rpc, BridgeMethod, type BridgeMethodId } from "./rpc.js";
+import { BridgeMethod, type BridgeMethodId } from "./proto/snuffler_web_proto/bridge_methods.js";
 import { WORKER_RELOAD_SNUFFLINGS } from "./worker_command.js";
 import {
   type WorkerEventMessage,
@@ -57,9 +57,6 @@ export { computeBudget } from "./compute_budget.js";
 
 // A worker that has not reported its runtime by then is presumed hung and replaced.
 const WORKER_BOOT_TIMEOUT_MS = 300_000;
-// getView and listExamples cannot be cancelled, so a hung one replaces the worker.
-const NON_CANCELLABLE_REQUEST_TIMEOUT_MS = 30_000;
-const NON_CANCELLABLE_METHODS: WorkerRequestMethod[] = [rpc("getView"), rpc("listExamples")];
 const MAX_PENDING_REQUESTS = 8;
 // Consecutive boot failures after which the runtime halts instead of retrying.
 const MAX_CONSECUTIVE_BOOT_FAILURES = 3;
@@ -88,9 +85,7 @@ type PendingRequest = {
   resolve: (reply: WorkerSuccessMessage) => void;
   reject: (error: Error) => void;
   jobId: bigint;
-  method: WorkerRequestMethod;
   control: Int32Array;
-  deadlineTimer: number | null;
 };
 
 let worker: Worker | null = null;
@@ -135,7 +130,6 @@ function takePendingRequest(key: string): PendingRequest | undefined {
   const pending = pendingRequests.get(key);
   if (!pending) return undefined;
   pendingRequests.delete(key);
-  if (pending.deadlineTimer != null) window.clearTimeout(pending.deadlineTimer);
   return pending;
 }
 
@@ -143,27 +137,6 @@ function rejectAllPendingRequests(error: Error): void {
   for (const key of [...pendingRequests.keys()]) {
     takePendingRequest(key)?.reject(error);
   }
-}
-
-function armRequestDeadline(key: string, pending: PendingRequest): void {
-  const target = worker;
-  const epoch = runtimeEpoch;
-  if (
-    target == null ||
-    latestRuntimeInfo == null ||
-    pending.deadlineTimer != null ||
-    !NON_CANCELLABLE_METHODS.includes(pending.method)
-  ) {
-    return;
-  }
-  // Boot has its own deadline; a queued request only starts timing once Python is ready.
-  pending.deadlineTimer = window.setTimeout(() => {
-    if (worker === target && runtimeEpoch === epoch && pendingRequests.get(key) === pending) {
-      recreateWorker(
-        new Error(`${String(pending.method)} exceeded ${NON_CANCELLABLE_REQUEST_TIMEOUT_MS} ms`)
-      );
-    }
-  }, NON_CANCELLABLE_REQUEST_TIMEOUT_MS);
 }
 
 function queueOperationEvent(event: Uint8Array): void {
@@ -191,7 +164,6 @@ function handleWorkerEvent(message: WorkerEventMessage, epoch: number): void {
       clearBootDeadline();
       latestRuntimeInfo = event.value;
       consecutiveBootFailures = 0;
-      for (const [key, pending] of pendingRequests) armRequestDeadline(key, pending);
       break;
   }
 }
@@ -423,19 +395,18 @@ function send(
   }
   if (handle != null) message.handle = handle;
 
-  // Register the reply, with a deadline for the methods that cannot be cancelled
+  // Register the reply.
+  // It has no deadline: the worker computes one thing at a time, so silence means that this
+  // request or one before it is slow, and replacing the worker would lose the loaded data.
+  // The status line offers a restart once a request looks stuck.
   const reply = new Promise<WorkerSuccessMessage>((resolve, reject) => {
     pendingRequests.set(key, {
       resolve,
       reject,
       jobId: BigInt(jobId),
-      method,
       control,
-      deadlineTimer: null,
     });
   });
-  const pending = pendingRequests.get(key);
-  if (pending) armRequestDeadline(key, pending);
 
   try {
     target.postMessage(message, transfer);
