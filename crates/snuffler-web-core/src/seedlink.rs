@@ -103,22 +103,7 @@ pub fn drain_records(buffer: &mut Vec<u8>) -> Result<Vec<u8>, FrameError> {
         if is_partial_header(bytes) {
             break;
         }
-        if !is_v4_header(bytes) {
-            // Handshake reply
-            let Some(line) = bytes
-                .split_inclusive(|&byte| byte == b'\n')
-                .next()
-                .filter(|line| line.ends_with(b"\n"))
-            else {
-                break;
-            };
-            if line.starts_with(b"ERROR") {
-                return Err(FrameError::Refused {
-                    reply: String::from_utf8_lossy(line).trim_end().to_owned(),
-                });
-            }
-            cursor = cursor.saturating_add(line.len());
-        } else {
+        if is_v4_header(bytes) {
             // SeedLink 4 packet
             let Some(length_bytes) = bytes
                 .get(4..8)
@@ -163,6 +148,21 @@ pub fn drain_records(buffer: &mut Vec<u8>) -> Result<Vec<u8>, FrameError> {
                 }
             }
             cursor = cursor.saturating_add(packet_len);
+        } else {
+            // Handshake reply
+            let Some(line) = bytes
+                .split_inclusive(|&byte| byte == b'\n')
+                .next()
+                .filter(|line| line.ends_with(b"\n"))
+            else {
+                break;
+            };
+            if line.starts_with(b"ERROR") {
+                return Err(FrameError::Refused {
+                    reply: String::from_utf8_lossy(line).trim_end().to_owned(),
+                });
+            }
+            cursor = cursor.saturating_add(line.len());
         }
     }
     buffer.drain(..cursor.min(buffer.len()));
