@@ -34,6 +34,8 @@ def row_strips(
 
     Takes ``(yview, t0, deltat)`` per segment; returns little-endian float32
     strips with their time grid and row-wide colour bounds.
+    An undefined (non-finite) sample stays undefined in its strip, as NaN, and
+    counts as zero towards everything computed from the samples around it.
     ``color_scale`` (``lin`` | ``sqrt`` | ``log``) compresses the envelope before
     colour-mapping; snuffler only has ``lin``.
     """
@@ -48,7 +50,7 @@ def row_strips(
         float(deltat) * max(1, int(window_len / (float(deltat) * max(1, 2 * int(bins_per_trace)))))
         for _y, _t0, deltat in slices
     )
-    prepared: "List[Tuple[np.ndarray, float, float]]" = []
+    prepared: "List[Tuple[np.ndarray, np.ndarray, float, float]]" = []
     for y, t0, deltat in slices:
         step = max(1, int(round(target_dt / float(deltat))))
         # Anchor the take to the trace's absolute sample grid, as
@@ -57,17 +59,25 @@ def row_strips(
         base = int(math.floor(float(t0) / float(deltat) + 0.5))
         offset = (-base) % step
         data = np.asarray(y, dtype=np.float64)
+        defined = np.isfinite(data)
+        data = np.where(defined, data, 0.0)
         if want_integrate:
             data = np.cumsum(data) * float(deltat)
-        data = np.ascontiguousarray(data[offset::step])
-        prepared.append((data, float(t0) + offset * float(deltat), float(deltat) * step))
+        prepared.append(
+            (
+                np.ascontiguousarray(data[offset::step]),
+                defined[offset::step],
+                float(t0) + offset * float(deltat),
+                float(deltat) * step,
+            )
+        )
 
     peak = max(
-        (float(np.abs(data).max()) if data.size else 0.0 for data, _t0, _dt in prepared),
+        (float(np.abs(data).max()) if data.size else 0.0 for data, _defined, _t0, _dt in prepared),
         default=0.0,
     )
     transformed: List[Tuple[np.ndarray, float, float]] = []
-    for data, t0, dt in prepared:
+    for data, defined, t0, dt in prepared:
         if peak > 0.0:
             data = data / peak
         if want_abs and data.size:
@@ -78,14 +88,14 @@ def row_strips(
             elif color_scale == "log":
                 # map [0, 1] -> [0, 1] with log compression (log10(1)=0, log10(10)=1).
                 data = np.log10(data * 9.0 + 1.0)
+        data = np.where(defined, data, np.nan)
         transformed.append((np.ascontiguousarray(data, dtype="<f4"), t0, dt))
 
     amplitude_range = None
     if want_abs:
-        nonempty = [data for data, _t0, _dt in transformed if data.size]
-        if nonempty:
-            lo = min(float(data.min()) for data in nonempty)
-            hi = max(float(data.max()) for data in nonempty)
+        drawn = np.concatenate([data[np.isfinite(data)] for data, _t0, _dt in transformed])
+        if drawn.size:
+            lo, hi = float(drawn.min()), float(drawn.max())
             amplitude_range = (lo, max(hi, lo + 1e-12))
     out: List[WaterfallStrip] = []
     for data, t0, dt in transformed:
@@ -137,13 +147,14 @@ def _strip_rgba(
 
     Clips the ``[lo, hi]`` band by ``clip_lo/clip_hi``, optionally reverses, then
     looks up the LUT.
+    An undefined sample (NaN) becomes a transparent pixel.
     Symmetry is not handled here: in snuffler it constrains the clip pair
     (`set_symetry`, gui/util.py:817), which the frontend enforces on the sliders."""  # spellcheck:ignore-line
     span = max(hi - lo, 1e-6)
     band_lo = lo + clip_lo * span
     band_hi = lo + clip_hi * span
     rng = max(band_hi - band_lo, 1e-6)
-    tn = np.clip((strip.astype(np.float64) - band_lo) / rng, 0.0, 1.0)
+    tn = np.nan_to_num(np.clip((strip.astype(np.float64) - band_lo) / rng, 0.0, 1.0), nan=0.0)
     if reverse:
         tn = 1.0 - tn
     # matplotlib indexes its 256-entry LUT with int(t * 256) clipped to 255.
@@ -151,6 +162,7 @@ def _strip_rgba(
     rgba = np.empty((idx.size, 4), dtype=np.uint8)
     rgba[:, :3] = lut[idx]
     rgba[:, 3] = 255
+    rgba[np.isnan(strip)] = 0
     return rgba.reshape(-1).view("<f4")
 
 

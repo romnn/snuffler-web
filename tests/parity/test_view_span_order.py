@@ -17,7 +17,7 @@ from __future__ import annotations
 # anything imports pyrocko or the bridge.
 import harness  # isort: skip # noqa: F401
 
-from typing import Iterator, List
+from typing import Iterator, List, Tuple
 
 import numpy as np
 import pytest
@@ -230,6 +230,85 @@ def test_integrated_waterfall_overlap_is_identical_after_a_pan(
     overlap = first.keys() & panned.keys()
     assert len(overlap) > 1000
     assert all(first[sample] == panned[sample] for sample in overlap)
+
+
+def test_only_the_channels_of_the_track_page_are_processed() -> None:
+    rng = np.random.default_rng(13)
+
+    def component(sta: str, cha: str) -> ptrace.Trace:
+        return ptrace.Trace(
+            network="XX", station=sta, channel=cha, deltat=0.1, ydata=rng.normal(size=5000)
+        )
+
+    # Rows in name order: AAA.BHE, AAA.BHN, AAA.BHZ, BBB.BHE, BBB.BHN, BBB.BHZ
+    state.set_traces([component(sta, "BH" + c) for sta in ("AAA", "BBB") for c in "ENZ"])
+
+    def page(offset: int, count: int, rotate_deg: float) -> Tuple[List[str], np.ndarray]:
+        """The channels processed for a page, and the samples of its rows."""
+        _meta, payload = view.get_view_data(
+            view_pb2.ViewParams(
+                tmin=100.0,
+                tmax=300.0,
+                bins_per_trace=3000,
+                highpass=0.5,
+                rotate_deg=rotate_deg,
+                track_offset=offset,
+                track_count=count,
+                adaptive_visible_length=True,
+            )
+        )
+        assert state.cutout_traces is not None
+        return sorted(f"{t.station}.{t.channel}" for t in state.cutout_traces), payload
+
+    assert page(4, 1, 0.0)[0] == ["BBB.BHN"]
+
+    # A rotation mixes the horizontals of a site, so the row also needs a partner off the page,
+    # and draws the same as when the whole stack is on screen.
+    processed, rotated = page(4, 1, 30.0)
+    assert processed == ["BBB.BHE", "BBB.BHN", "BBB.BHZ"]
+    _everything, stack = page(0, 6, 30.0)
+    np.testing.assert_array_equal(rotated, stack.reshape(6, -1)[4])
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+@pytest.mark.parametrize("integrate", [False, True])
+def test_undefined_waterfall_samples_are_transparent(absolute: bool, integrate: bool) -> None:
+    # An annotation trace of the SeisBench picker is undefined at both ends.
+    samples = np.sin(np.arange(2000) * 0.05)
+    blinded = samples.copy()
+    blinded[:300] = blinded[-300:] = np.nan
+
+    def rows(annotation: np.ndarray) -> np.ndarray:
+        """The RGBA pixels of a waveform's row and of an annotation's row."""
+        state.set_traces(
+            [
+                ptrace.Trace(network="XX", station=sta, channel="BHZ", deltat=0.1, ydata=y)
+                for sta, y in (("AAA", samples), ("BBB", annotation))
+            ]
+        )
+        _meta, payload = view.get_view_data(
+            view_pb2.ViewParams(
+                tmin=0.0,
+                tmax=199.9,
+                bins_per_trace=2000,
+                mode="waterfall",
+                waterfall_absolute_amplitudes=absolute,
+                waterfall_integrate=integrate,
+                track_count=2,
+                adaptive_visible_length=True,
+            )
+        )
+        return payload.view("u1").reshape(2, -1, 4)
+
+    waveform, annotation = rows(blinded)
+    np.testing.assert_array_equal(annotation[:, 3] == 0, np.isnan(blinded))
+
+    np.testing.assert_array_equal(waveform, rows(samples)[0], "the other row is untouched")
+    if not absolute:
+        # Undefined samples do not enter the row's scale, so the rest looks as if they were zero.
+        # Absolute amplitudes also stretch the colours from the smallest one drawn.
+        padded = rows(np.nan_to_num(blinded))[1]
+        np.testing.assert_array_equal(annotation[300:-300], padded[300:-300])
 
 
 def test_scale_identity_survives_equal_ranges_and_panning() -> None:

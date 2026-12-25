@@ -23,7 +23,6 @@ def prepare_cutout(
     tmax: float,
     *,
     visible_length: Optional[float],
-    bins_per_trace: int,
     hp: Optional[float],
     lp: Optional[float],
     demean: bool,
@@ -34,18 +33,18 @@ def prepare_cutout(
     remove_resp: bool,
     rotate: float,
     liberal_fetch: bool,
-    full_segments: bool = False,
-    selected_nslcs: Optional[FrozenSet[Tuple[str, str, str, str]]] = None,
+    full_segments: bool,
+    selected_nslcs: FrozenSet[Tuple[str, str, str, str]],
 ) -> List[ptrace.Trace]:
-    """The traces snuffler would draw for this window: a transcription of
-    `PileViewerMain.prepare_cutout2` (pile_viewer.py:3590) running the same
-    pyrocko code Qt calls.
+    """The traces of `selected_nslcs` as snuffler would draw them for this window: a
+    transcription of `PileViewerMain.prepare_cutout2` (pile_viewer.py:3590)
+    running the same pyrocko code Qt calls.
 
     Stages, in the reference's order:
 
     - derive `min_deltat_allow`, the finest sampling the window fetches
-      (`visible_length` is None for the Adaptive policy, which drops that floor
-      and decimates the payload instead);
+      (`visible_length` is None for the Adaptive policy, which refuses and thins
+      no channel, because the display envelope cuts its payload down instead);
     - optionally snap the fetch window to a power-of-two grid (Liberal Fetch);
     - chop a tpad-padded window through `pile.chopper`, which degaps;
     - demean, filter (optionally after anti-aliased downsampling), restitute
@@ -66,18 +65,15 @@ def prepare_cutout(
     if full_segments:
         tmin, tmax = float(p.tmin), float(p.tmax)
         visible_length = None
-        ads = False
         liberal_fetch = False
 
-    # The finest sampling the window fetches
+    # The finest sampling the window fetches, and the one it thins to before a low-pass.
+    # Adaptive has neither: thinning to the canvas would take away the very band the
+    # filter asks for, and its anti-alias filter costs more than the filter itself.
     tsee = tmax - tmin
-    if visible_length is None:
-        # Adaptive: no channel is refused, so there is no floor to derive.
-        # 'Allow Downsampling' aims at the canvas resolution, two samples per
-        # pixel as a min/max envelope emits.
-        min_deltat_allow = 0.0
-        min_deltat_wo_decimate = tsee / max(1.0, 2.0 * float(bins_per_trace))
-    else:
+    min_deltat_allow = 0.0
+    downsample_to: Optional[float] = None
+    if visible_length is not None:
         nmax = float(visible_length) if visible_length > 0.0 else 20_000.0
         min_deltat_wo_decimate = tsee / nmax
         min_deltat_w_decimate = min_deltat_wo_decimate / 32.0
@@ -91,6 +87,8 @@ def prepare_cutout(
         # A power of e, not of ten: likely an upstream slip for `log10`, kept
         # because it is the reference behaviour.
         min_deltat_allow = math.exp(int(math.floor(math.log(min_deltat_allow))))
+        if ads and lp is not None and not fft:
+            downsample_to = min_deltat_wo_decimate
 
     # The fetch window, snapped to a power-of-two grid under Liberal Fetch
     requested_tmin = tmin
@@ -102,19 +100,11 @@ def prepare_cutout(
 
     tpad = min(processing.adequate_tpad(hp, lp), tsee * 3.0)
 
-    # The anti-alias downsample target only belongs in the key where the loop
-    # below actually runs: under Adaptive it follows `bins_per_trace`, and keying on it
-    # unconditionally would throw the processed traces away on every resize.
-    decimate_ran = ads and lp is not None and not fft
-    decimate_key = processing.float_key(min_deltat_wo_decimate) if decimate_ran else None
-
     # The cache key: snuffler's state vector
     key = (
         tmin,
         tmax,
         tpad,
-        tuple(state.hidden_patterns),
-        None if state.quick_filter_patterns is None else tuple(state.quick_filter_patterns),
         degap,
         demean,
         processing.float_key(lp),
@@ -122,9 +112,8 @@ def prepare_cutout(
         fft,
         lphp,
         min_deltat_allow,
-        decimate_key,
+        processing.float_key(downsample_to),
         processing.float_key(rotate),
-        ads,
         remove_resp,
         state.data_generation,
         state.response_generation,
@@ -156,11 +145,7 @@ def prepare_cutout(
                 return bool(gr.deltatmax >= min_deltat_allow)
 
             def select_trace(trace: ptrace.Trace) -> bool:
-                return (
-                    trace.deltat >= min_deltat_allow
-                    and state.is_trace_visible(trace)
-                    and (selected_nslcs is None or trace.nslc_id in selected_nslcs)
-                )
+                return trace.deltat >= min_deltat_allow and trace.nslc_id in selected_nslcs
 
             for traces in p.chopper(
                 tmin=tmin,
@@ -191,8 +176,8 @@ def prepare_cutout(
                                 trace, hp, lp, True, lphp, remove_resp, tmin, tmax
                             )
                         else:
-                            if ads and lp is not None:
-                                while trace.deltat < min_deltat_wo_decimate:
+                            if downsample_to is not None:
+                                while trace.deltat < downsample_to:
                                     trace.downsample(2, demean=False)
                             processing.filter_segment(trace, hp, lp, False, lphp)
                     processed_traces.append(trace)

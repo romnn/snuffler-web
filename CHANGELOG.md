@@ -4,6 +4,14 @@
 
 - **Breaking:** a dropped file larger than 32 MiB is refused, as File ▸ Open already refused it,
   with an error that names the file. Dropping used to load such a file.
+- A low-pass or band-pass shows the same band at every zoom. Zooming out under the Adaptive visible
+  length used to remove it without a notice: a 3 Hz signal in a 1–5 Hz band was gone from a
+  5-minute window on. "Allow downsampling" now only acts under the four fixed visible lengths.
+- Filters with corners far below the sampling rate, such as a 500 s low-pass on 100 Hz data, no
+  longer grow without bound.
+- Panning, zooming and filtering process only the channels on screen instead of every loaded one.
+- One undefined sample no longer breaks the waterfall for every channel. Undefined samples, such as
+  the blinded ends of a SeisBench annotation trace, are transparent.
 - Dropped files load as one "Opening files" job, like files picked with File ▸ Open: it can be
   cancelled, and a file that cannot be read is named in the error even when the others load. A
   dataset bundle dropped on its own still stops the running load, as an example does.

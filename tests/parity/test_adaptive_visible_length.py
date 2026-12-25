@@ -23,6 +23,7 @@ from typing import Dict, Iterator, List, Tuple
 
 import numpy as np
 import pytest
+import scipy.signal
 from pyrocko import trace as ptrace
 from snuffler_bridge import state, view
 from snuffler_web_proto import view_pb2
@@ -140,6 +141,62 @@ def test_the_adaptive_payload_carries_the_extremes_of_the_samples_it_replaces() 
     # that invented a value outside it would fail the second.
     assert drawn.min() == pytest.approx(raw.min(), rel=1e-6)
     assert drawn.max() == pytest.approx(raw.max(), rel=1e-6)
+
+
+def draw_filtered(tmax: float, *, highpass: float | None, lowpass: float) -> np.ndarray:
+    """The first span of the first track over ``(0, tmax)``, as the app requests it by default."""
+    req = view_pb2.ViewParams(
+        tmin=0.0,
+        tmax=tmax,
+        bins_per_trace=1500,
+        lowpass=lowpass,
+        demean=True,
+        degap=True,
+        allow_downsampling=True,
+        track_count=1,
+        adaptive_visible_length=True,
+    )
+    if highpass is not None:
+        req.highpass = highpass
+    meta, ys = view.get_view_data(req)
+    span = meta.tracks[0].spans[0]
+    return np.asarray(ys[span.offset : span.offset + span.count], dtype=np.float64)
+
+
+@pytest.mark.parametrize("tmax", [60.0, 300.0, 600.0, 1800.0, 3600.0])
+def test_a_band_pass_shows_the_same_band_at_every_zoom(tmax: float) -> None:
+    # A signal inside the band on top of a long-period one the filter has to remove.
+    deltat = 0.01
+    t = np.arange(round(tmax / deltat)) * deltat
+    y = 1000.0 * np.sin(2.0 * np.pi * 3.0 * t) + 100.0 * np.sin(2.0 * np.pi * 0.05 * t)
+    state.traces[:] = [trace_of("HHZ", deltat, y)]
+    state.mark_traces_changed()
+
+    # The reference filters the raw samples without pyrocko or the bridge.
+    band = scipy.signal.butter(2, [1.0, 5.0], btype="band", fs=1.0 / deltat, output="sos")
+    filtered = scipy.signal.sosfilt(band, y - y.mean())
+
+    drawn = draw_filtered(tmax, highpass=1.0, lowpass=5.0)
+    # The envelope may drop part of a bin at either end, so its extremes stay inside the
+    # reference and within a sample of its peaks.
+    assert drawn.max() == pytest.approx(filtered.max(), rel=1e-3)
+    assert drawn.min() == pytest.approx(filtered.min(), rel=1e-3)
+    assert drawn.size <= max(t.size, 2 * 1500), "and the payload still fits the canvas"
+
+
+def test_a_low_pass_far_below_the_sampling_rate_stays_accurate() -> None:
+    # Corners of a few hundred seconds on 100 Hz data put the filter's poles so close to
+    # each other that a direct-form recursion loses them to rounding.
+    corner, deltat = 0.002, 0.01
+    t = np.arange(round(8.0 / corner / deltat)) * deltat
+    y = 1000.0 * np.sin(2.0 * np.pi * 0.5 * corner * t)
+    state.traces[:] = [trace_of("HHZ", deltat, y)]
+    state.mark_traces_changed()
+
+    drawn = draw_filtered(float(t[-1]), highpass=None, lowpass=corner)
+    # Past the filter's onset, the gain is the analog fourth-order Butterworth's.
+    gain = 1.0 / np.sqrt(1.0 + 0.5**8)
+    assert np.abs(drawn[drawn.size // 2 :]).max() == pytest.approx(1000.0 * gain, rel=5e-3)
 
 
 def test_a_fixed_budget_still_hands_over_raw_samples_at_the_trace_rate() -> None:

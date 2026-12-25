@@ -198,6 +198,8 @@ def filter_segment(
     The lowpass/highpass stages pass `demean=False`, as Qt does
     (pile_viewer.py:3821), because those pyrocko filters otherwise demean on
     their own even with Demean off.
+    Filters run as second-order sections, because pyrocko's default direct form is
+    unstable for corners far below the sampling rate.
     A filter that throws rolls the segment back to its unprocessed samples and
     reports the failure with the view."""
     original = segment.ydata
@@ -208,12 +210,12 @@ def filter_segment(
             return
         fmax = 0.5 / float(segment.deltat)
         if not lphp and hp is not None and lp is not None and hp < lp < fmax and hp < fmax:
-            segment.bandpass(2, float(hp), float(lp))
+            segment.bandpass(2, float(hp), float(lp), type="sos")
         else:
             if lp is not None and lp < fmax:
-                segment.lowpass(4, float(lp), demean=False)
+                segment.lowpass(4, float(lp), demean=False, type="sos")
             if hp is not None and (lp is None or hp < lp) and hp < fmax:
-                segment.highpass(4, float(hp), demean=False)
+                segment.highpass(4, float(hp), demean=False, type="sos")
     except Exception as exc:  # noqa: BLE001 — drawn unfiltered, but never silently
         # Either branch can fail half-way (after the detrend, or between the
         # lowpass and the highpass).

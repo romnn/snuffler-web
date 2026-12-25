@@ -374,19 +374,22 @@ def get_view_data(request: view_pb2.ViewParams) -> Tuple[view_pb2.ViewMeta, np.n
     rows = sorting.row_universe(sort, subsort, distances_3d)
     row_index = {key: idx for idx, (key, _head) in enumerate(rows)}
     full_segments = mode == "waterfall" and waterfall_integrate
-    selected_nslcs = None
-    if full_segments:
-        wanted_rows = {key for key, _head in rows[track_offset:track_end]}
+
+    # The channels of the requested track page, as snuffler's trace_selector restricts
+    # the chopper to `shown_tracks_range` (pile_viewer.py:1798).
+    # A rotation also needs the horizontal partners, which may be rows off the page.
+    wanted_rows = {key for key, _head in rows[track_offset:track_end]}
+    visible_traces = state.visible_traces()
+    selected_nslcs = frozenset(
+        trace.nslc_id
+        for trace in visible_traces
+        if sorting.gather_key(trace, perm, sort, distances_3d) in wanted_rows
+    )
+    if rotate != 0.0:
+        sites = {nslc[:3] for nslc in selected_nslcs}
         selected_nslcs = frozenset(
-            trace.nslc_id
-            for trace in state.visible_traces()
-            if sorting.gather_key(trace, perm, sort, distances_3d) in wanted_rows
+            trace.nslc_id for trace in visible_traces if trace.nslc_id[:3] in sites
         )
-        if rotate != 0.0:
-            sites = {nslc[:3] for nslc in selected_nslcs}
-            selected_nslcs = frozenset(
-                trace.nslc_id for trace in state.visible_traces() if trace.nslc_id[:3] in sites
-            )
 
     # Cut out and process the traces
     state.view_notices.clear()
@@ -394,7 +397,6 @@ def get_view_data(request: view_pb2.ViewParams) -> Tuple[view_pb2.ViewMeta, np.n
         tmin,
         tmax,
         visible_length=visible_length,
-        bins_per_trace=bins_per_trace,
         hp=hp,
         lp=lp,
         demean=demean,
@@ -481,9 +483,7 @@ def get_view_data(request: view_pb2.ViewParams) -> Tuple[view_pb2.ViewMeta, np.n
         frequency_bin_count = 0
         waterfall_slices: "List[Tuple[np.ndarray, float, float, ptrace.Trace]]" = []
         for _tr_idx, trace in members:
-            # Data and scale ranges for the requested track page only, as
-            # snuffler's trace_selector restricts the chopper to
-            # `shown_tracks_range` (pile_viewer.py:1798).
+            # A rotation partner whose own row is off the page
             if not want_samples:
                 continue
             if trace.ydata is None or not len(trace.ydata):
