@@ -167,7 +167,7 @@ pub enum MarshalError {
 /// Live `SeedLink` acquisition could not be set up or driven.
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum SeedlinkError {
-    /// Packet framing exceeded the bounded incomplete-record buffer.
+    /// The server refused a handshake command, or sent more than can be buffered.
     #[error(transparent)]
     Frame(#[from] crate::seedlink::FrameError),
 

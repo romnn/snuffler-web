@@ -13,6 +13,15 @@
   markers that the job's result would bring back.
 - Deleting an event's last marker just before a reload, a watched-file check, a catalog search or a
   snuffling run no longer removes the event again after that job has brought it back.
+- The traces of a live stream stay on screen while the view with the next packet is computed, and
+  keep updating when packets arrive faster than that. Every packet used to replace them with
+  "Loading…".
+- An open live stream loses no data while an analysis, a figure or a download runs for more than 10
+  seconds. Only a backlog of more than 8 MiB still drops packets.
+- When a SeedLink server refuses a request, such as the station, the selector or SeedLink 4 itself,
+  the stream ends and shows the server's answer instead of staying empty.
+- A classic SeedLink selector with a location code, such as `00BHZ`, selects that location. It used
+  to select nothing.
 - MiniSEED files whose records leave the sequence number blank load however they are opened: a
   file whose content names no format is read as MiniSEED when it is named `.mseed`, `.msd` or
   `.seed`. A file still loads as what its content is, whatever its name.

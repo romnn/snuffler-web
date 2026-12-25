@@ -16,8 +16,6 @@ use crate::seedlink::FrameError;
 
 /// Most buffered bytes the mailbox holds before dropping its oldest batches.
 const MAILBOX_MAX_BYTES: usize = 8 * 1024 * 1024;
-/// Longest a batch waits in the mailbox before it is dropped as too old, in seconds.
-const MAILBOX_MAX_RESIDENCE_S: f64 = 10.0;
 
 /// What the client does with a batch the socket delivered.
 pub(super) enum BatchAction {
@@ -51,7 +49,6 @@ impl Inner {
         live: &LiveStream,
         content: Vec<u8>,
         seq: u64,
-        now_s: f64,
     ) -> BatchAction {
         if !self.live.ingest.is_current(live.stream, live.session) {
             return BatchAction::Held;
@@ -79,7 +76,7 @@ impl Inner {
 
         // Queue behind the ingest in flight
         if in_flight {
-            self.enqueue_live_batch(live, content, seq, now_s);
+            self.enqueue_live_batch(live, content, seq);
             return BatchAction::Held;
         }
 
@@ -112,25 +109,22 @@ impl Inner {
         BatchAction::Closed
     }
 
-    /// Adds a batch to the mailbox, dropping the oldest ones past its bounds.
-    fn enqueue_live_batch(&mut self, live: &LiveStream, content: Vec<u8>, seq: u64, now_s: f64) {
+    /// Adds a batch to the mailbox, dropping the oldest ones past its size bound.
+    ///
+    /// However long a batch waits behind an analysis, it is still wanted, so only the
+    /// memory it takes counts.
+    fn enqueue_live_batch(&mut self, live: &LiveStream, content: Vec<u8>, seq: u64) {
         let mailbox = &mut self.live.mailbox;
         mailbox.bytes = mailbox.bytes.saturating_add(content.len());
         mailbox.batches.push_back(LiveIngestBatch {
             source: live.source.clone(),
             content,
             seq,
-            received_s: now_s,
         });
 
-        // Drop from the front past the size and age bounds
+        // Drop from the front past the size bound
         let mut dropped_now = false;
-        while mailbox
-            .batches
-            .front()
-            .is_some_and(|oldest| now_s - oldest.received_s > MAILBOX_MAX_RESIDENCE_S)
-            || mailbox.bytes > MAILBOX_MAX_BYTES
-        {
+        while mailbox.bytes > MAILBOX_MAX_BYTES {
             let Some(dropped) = mailbox.batches.pop_front() else {
                 break;
             };
@@ -250,7 +244,11 @@ impl Inner {
         }
         self.scene.clone_from(&ack.scene);
         self.scene_generation += 1;
-        self.clear_view();
+        if reset_session {
+            self.clear_view();
+        } else {
+            self.invalidate_view_request();
+        }
         self.live.ingest = LiveIngestState::Streaming {
             stream: live.stream,
             session: live.session,
@@ -274,9 +272,11 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use color_eyre::eyre::{self, bail};
 
-    use super::{BatchAction, Inner, LiveIngestCompletion, MAILBOX_MAX_RESIDENCE_S};
+    use super::{BatchAction, Inner, LiveIngestCompletion, MAILBOX_MAX_BYTES};
     use crate::activity::{JobHandle, Operation};
     use crate::bridge::live::{LiveSessionEpoch, LiveStream, StreamId};
     use crate::bridge::proto::pb;
@@ -312,8 +312,12 @@ mod tests {
 
     /// Sends one batch the way the socket does and, when it is dispatched, admits its
     /// job the way the client does.
-    fn deliver(inner: &mut Inner, seq: u64, now_s: f64) -> eyre::Result<Option<(u64, u64)>> {
-        match inner.accept_live_batch(&stream(), vec![0; 512], seq, now_s) {
+    fn deliver(inner: &mut Inner, seq: u64) -> eyre::Result<Option<(u64, u64)>> {
+        deliver_bytes(inner, seq, 512)
+    }
+
+    fn deliver_bytes(inner: &mut Inner, seq: u64, len: usize) -> eyre::Result<Option<(u64, u64)>> {
+        match inner.accept_live_batch(&stream(), vec![0; len], seq) {
             BatchAction::Dispatch(request) => {
                 let handle = job(inner);
                 inner.note_live_ingest_admitted(handle);
@@ -363,12 +367,12 @@ mod tests {
 
         // The reset batch, with batch 1 arriving while it is in flight
         assert_eq!(
-            deliver(&mut inner, 0, 0.0)?,
+            deliver(&mut inner, 0)?,
             Some((0, 0)),
             "batch 0 goes out at once"
         );
         assert!(
-            deliver(&mut inner, 1, 1.0)?.is_none(),
+            deliver(&mut inner, 1)?.is_none(),
             "batch 1 waits for the reset"
         );
         assert_eq!(
@@ -379,11 +383,11 @@ mod tests {
 
         // Batch 1 alone in flight, with 2 and 3 arriving meanwhile
         assert!(
-            deliver(&mut inner, 2, 2.0)?.is_none(),
+            deliver(&mut inner, 2)?.is_none(),
             "batch 2 waits for batch 1"
         );
         assert!(
-            deliver(&mut inner, 3, 3.0)?.is_none(),
+            deliver(&mut inner, 3)?.is_none(),
             "batch 3 waits for batch 1"
         );
         assert_eq!(
@@ -393,10 +397,7 @@ mod tests {
         );
 
         // The coalesced ingest in flight, with 4 arriving meanwhile
-        assert!(
-            deliver(&mut inner, 4, 4.0)?.is_none(),
-            "batch 4 waits for 2..=3"
-        );
+        assert!(deliver(&mut inner, 4)?.is_none(), "batch 4 waits for 2..=3");
         assert_eq!(acknowledge(&mut inner, 2, 3)?, Some((4, 4)), "4 follows");
         assert!(
             acknowledge(&mut inner, 4, 4)?.is_none(),
@@ -405,7 +406,7 @@ mod tests {
 
         // With nothing in flight, the next batch goes out at once again
         assert_eq!(
-            deliver(&mut inner, 5, 5.0)?,
+            deliver(&mut inner, 5)?,
             Some((5, 5)),
             "batch 5 goes out at once"
         );
@@ -422,11 +423,11 @@ mod tests {
     fn a_gap_closes_the_stream_with_a_reason() -> eyre::Result<()> {
         let mut inner = streaming_inner();
         assert!(
-            deliver(&mut inner, 0, 0.0)?.is_some(),
+            deliver(&mut inner, 0)?.is_some(),
             "batch 0 goes out at once"
         );
 
-        let action = inner.accept_live_batch(&stream(), vec![0; 512], 2, 1.0);
+        let action = inner.accept_live_batch(&stream(), vec![0; 512], 2);
 
         assert!(
             matches!(action, BatchAction::Closed),
@@ -450,23 +451,23 @@ mod tests {
         Ok(())
     }
 
-    /// Batches expiring in the mailbox while the reset is in flight leave a loss
+    /// Batches the mailbox has no room for while the reset is in flight leave a loss
     /// diagnostic that survives the reset's acknowledgement and the recovery after it.
     #[test]
-    fn mailbox_expiry_during_the_reset_stays_visible() -> eyre::Result<()> {
+    fn mailbox_overflow_during_the_reset_stays_visible() -> eyre::Result<()> {
         let mut inner = streaming_inner();
         assert!(
-            deliver(&mut inner, 0, 0.0)?.is_some(),
+            deliver(&mut inner, 0)?.is_some(),
             "batch 0 goes out at once"
         );
 
-        // Batch 1 queues, then expires when batch 2 arrives too late after it
+        // Batch 1 queues, then makes room for batch 2, which fills the mailbox alone
         assert!(
-            deliver(&mut inner, 1, 1.0)?.is_none(),
+            deliver(&mut inner, 1)?.is_none(),
             "batch 1 waits for the reset"
         );
         assert!(
-            deliver(&mut inner, 2, 2.0 + MAILBOX_MAX_RESIDENCE_S)?.is_none(),
+            deliver_bytes(&mut inner, 2, MAILBOX_MAX_BYTES)?.is_none(),
             "batch 2 queues"
         );
         assert_lagged(&inner, 512);
@@ -487,13 +488,13 @@ mod tests {
         Ok(())
     }
 
-    /// Batches expiring in the mailbox while the stream runs leave a loss diagnostic
+    /// Batches the mailbox has no room for while the stream runs leave a loss diagnostic
     /// that stays after the stream recovers.
     #[test]
-    fn mailbox_expiry_while_streaming_stays_visible() -> eyre::Result<()> {
+    fn mailbox_overflow_while_streaming_stays_visible() -> eyre::Result<()> {
         let mut inner = streaming_inner();
         assert!(
-            deliver(&mut inner, 0, 0.0)?.is_some(),
+            deliver(&mut inner, 0)?.is_some(),
             "batch 0 goes out at once"
         );
         assert!(
@@ -501,21 +502,21 @@ mod tests {
             "nothing is queued"
         );
         assert!(
-            deliver(&mut inner, 1, 1.0)?.is_some(),
+            deliver(&mut inner, 1)?.is_some(),
             "batch 1 goes out at once"
         );
 
-        // Batches 2 and 3 queue, then expire when batch 4 arrives too late after them
+        // Batches 2 and 3 queue, then make room for batch 4, which fills the mailbox alone
         assert!(
-            deliver(&mut inner, 2, 2.0)?.is_none(),
+            deliver(&mut inner, 2)?.is_none(),
             "batch 2 waits for batch 1"
         );
         assert!(
-            deliver(&mut inner, 3, 3.0)?.is_none(),
+            deliver(&mut inner, 3)?.is_none(),
             "batch 3 waits for batch 1"
         );
         assert!(
-            deliver(&mut inner, 4, 4.0 + MAILBOX_MAX_RESIDENCE_S)?.is_none(),
+            deliver_bytes(&mut inner, 4, MAILBOX_MAX_BYTES)?.is_none(),
             "batch 4 queues"
         );
         assert_lagged(&inner, 1024);
@@ -530,12 +531,31 @@ mod tests {
             acknowledge(&mut inner, 4, 4)?.is_none(),
             "nothing is left queued"
         );
-        assert_eq!(
-            deliver(&mut inner, 5, 20.0)?,
-            Some((5, 5)),
-            "the stream goes on"
-        );
+        assert_eq!(deliver(&mut inner, 5)?, Some((5, 5)), "the stream goes on");
         assert_lagged(&inner, 1024);
+        Ok(())
+    }
+
+    /// A packet that joins a running stream leaves the drawn traces on screen until the
+    /// view that includes it lands; only the first one replaces the scene.
+    #[test]
+    fn only_the_first_packet_clears_the_drawn_view() -> eyre::Result<()> {
+        let mut inner = streaming_inner();
+
+        inner.view = Some(Arc::default());
+        deliver(&mut inner, 0)?;
+        acknowledge(&mut inner, 0, 0)?;
+        assert!(inner.view.is_none(), "the previous scene is gone");
+
+        inner.view = Some(Arc::default());
+        inner.view_requests.applied_params = Some(pb::ViewParams::default());
+        deliver(&mut inner, 1)?;
+        acknowledge(&mut inner, 1, 1)?;
+        assert!(inner.view.is_some(), "the traces stay on screen");
+        assert_eq!(
+            inner.view_requests.applied_params, None,
+            "and the same window is requested again"
+        );
         Ok(())
     }
 
@@ -548,7 +568,7 @@ mod tests {
         };
         inner.begin_live_session(STREAM, successor.session, LIVE_FOLLOW_SECONDS);
         assert!(matches!(
-            inner.accept_live_batch(&stream(), vec![0; 512], 0, 0.0),
+            inner.accept_live_batch(&stream(), vec![0; 512], 0),
             BatchAction::Held
         ));
         assert!(matches!(
@@ -564,7 +584,7 @@ mod tests {
         assert!(inner.live.ingest.is_current(STREAM, successor.session));
         assert!(inner.diagnostic.is_none());
         assert!(matches!(
-            inner.accept_live_batch(&successor, vec![0; 512], 0, 0.0),
+            inner.accept_live_batch(&successor, vec![0; 512], 0),
             BatchAction::Dispatch(_)
         ));
     }
@@ -572,7 +592,7 @@ mod tests {
     #[test]
     fn an_acknowledgement_from_another_session_cannot_advance_the_stream() -> eyre::Result<()> {
         let mut inner = streaming_inner();
-        assert!(deliver(&mut inner, 0, 0.0)?.is_some());
+        assert!(deliver(&mut inner, 0)?.is_some());
         let result = inner.complete_live_ingest(
             Ok(pb::IngestMiniSeedResult {
                 stream_id: STREAM.0,

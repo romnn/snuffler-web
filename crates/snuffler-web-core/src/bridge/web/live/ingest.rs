@@ -14,10 +14,7 @@ pub(super) fn ingest_live_mseed(
     content: Vec<u8>,
     seq: u64,
 ) {
-    let action =
-        inner
-            .borrow_mut()
-            .accept_live_batch(&live, content, seq, js_sys::Date::now() / 1000.0);
+    let action = inner.borrow_mut().accept_live_batch(&live, content, seq);
     match action {
         BatchAction::Dispatch(request) => dispatch_live_ingest(inner, repaint, request, live),
         BatchAction::Held => {}

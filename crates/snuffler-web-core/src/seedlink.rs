@@ -1,17 +1,21 @@
 //! `SeedLink` selector normalization and incremental packet framing.
 
-/// A `SeedLink` 3 packet: an 8-byte `SLnnnnnn` header and one 512-byte record.
-const V3_PACKET_BYTES: usize = 520;
-const V3_RECORD_OFFSET: usize = 8;
 /// A `SeedLink` 4 header: `SE`, format, subformat, payload length, sequence number
 /// and the station-id length; the station id and the payload follow.
 const V4_FIXED_HEADER_BYTES: usize = 17;
 /// Maximum incomplete packet retained between WebSocket messages.
 pub const MAX_FRAME_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 
-/// Why an advertised `SeedLink` packet cannot be buffered safely.
+/// Why a `SeedLink` stream cannot go on.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FrameError {
+    /// The server answered a handshake command, such as the station or the selector, with
+    /// an error.
+    #[error("the SeedLink server refused the request: {reply}")]
+    Refused {
+        /// The server's own line, such as `ERROR ARGUMENTS invalid station`.
+        reply: String,
+    },
     /// A v4 header advertised a packet larger than the framing bound.
     #[error("a SeedLink packet advertises {announced} bytes; framing limit is {limit} bytes")]
     Oversized {
@@ -30,7 +34,9 @@ pub enum FrameError {
     },
 }
 
-/// Converts classic channel selectors into `SeedLink` 4 selector syntax.
+/// Converts classic `LLCCC.T` selectors into `SeedLink` 4 selector syntax.
+///
+/// The location code `LL` may be left out, for any location, or be `--` for a blank one.
 pub fn v4_selectors(selectors: &str) -> String {
     selectors
         .split(|character: char| character == ',' || character.is_ascii_whitespace())
@@ -48,18 +54,18 @@ fn v4_selector(selector: &str) -> String {
     let channel = selector
         .split_once('.')
         .map_or(selector, |(channel, _format)| channel);
+    let (location, channel) = channel
+        .len()
+        .checked_sub(3)
+        .filter(|&location_len| location_len > 0)
+        .and_then(|location_len| channel.split_at_checked(location_len))
+        .unwrap_or(("*", channel));
+    let location = location.trim_matches('-');
     let mut characters = channel.chars();
     let band = characters.next().unwrap_or('*');
     let source = characters.next().unwrap_or('*');
     let subsource = characters.next().unwrap_or('*');
-    format!("*_{band}_{source}_{subsource}.2D")
-}
-
-fn is_v3_header(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"SL")
-        && bytes
-            .get(2..8)
-            .is_some_and(|sequence| sequence.iter().all(u8::is_ascii_hexdigit))
+    format!("{location}_{band}_{source}_{subsource}.2D")
 }
 
 fn is_v4_header(bytes: &[u8]) -> bool {
@@ -70,62 +76,48 @@ fn is_v4_header(bytes: &[u8]) -> bool {
         && bytes.get(3).is_some_and(u8::is_ascii_alphanumeric)
 }
 
-fn find_header(bytes: &[u8]) -> Option<usize> {
-    let classic = bytes.windows(8).position(is_v3_header);
-    let current = bytes.windows(V4_FIXED_HEADER_BYTES).position(is_v4_header);
-    match (classic, current) {
-        (Some(classic), Some(current)) => Some(classic.min(current)),
-        (Some(classic), None) => Some(classic),
-        (None, Some(current)) => Some(current),
-        (None, None) => None,
-    }
+/// Whether these bytes, too few for a header, may still become one.
+fn is_partial_header(bytes: &[u8]) -> bool {
+    bytes.len() < V4_FIXED_HEADER_BYTES && (bytes.starts_with(b"SE") || b"SE".starts_with(bytes))
 }
 
 /// Removes complete `SeedLink` packets from `buffer` and returns their miniSEED payloads.
 ///
-/// An incomplete trailing packet stays buffered so the next WebSocket message can finish it.
+/// Before the first packet, the server answers each handshake command with a line of text.
+/// Those lines are removed too.
+/// An incomplete trailing packet or line stays buffered so the next WebSocket message can
+/// finish it.
 ///
 /// # Errors
 ///
-/// Returns [`FrameError`] when one packet or the aggregate decoded payload exceeds the bound.
+/// Returns [`FrameError`] when the server refused a handshake command, or when one packet or
+/// the aggregate decoded payload exceeds the bound.
 pub fn drain_records(buffer: &mut Vec<u8>) -> Result<Vec<u8>, FrameError> {
     // A consumed-bytes cursor with one drain at the end: a WebSocket message
-    // carries back-to-back packets, and per-packet drains plus full-buffer
-    // header scans would make each message quadratic in its packet count.
-    // find_header runs only to resync after garbage.
+    // carries back-to-back packets, and per-packet drains would make each message
+    // quadratic in its packet count.
     let mut records = Vec::new();
     let mut cursor = 0_usize;
     loop {
-        // Find the next header, skipping garbage
         let bytes = buffer.get(cursor..).unwrap_or_default();
-        let bytes = if is_v3_header(bytes) || is_v4_header(bytes) {
-            bytes
-        } else if let Some(position) = find_header(bytes) {
-            cursor = cursor.saturating_add(position);
-            buffer.get(cursor..).unwrap_or_default()
-        } else {
-            // No header anywhere: everything but a possible partial-header tail
-            // is garbage the next message cannot complete.
-            cursor = cursor.saturating_add(bytes.len().saturating_sub(V4_FIXED_HEADER_BYTES - 1));
+        if is_partial_header(bytes) {
             break;
-        };
-        if is_v3_header(bytes) {
-            // SeedLink 3 packet
-            if bytes.len() < V3_PACKET_BYTES {
+        }
+        if !is_v4_header(bytes) {
+            // Handshake reply
+            let Some(line) = bytes
+                .split_inclusive(|&byte| byte == b'\n')
+                .next()
+                .filter(|line| line.ends_with(b"\n"))
+            else {
                 break;
+            };
+            if line.starts_with(b"ERROR") {
+                return Err(FrameError::Refused {
+                    reply: String::from_utf8_lossy(line).trim_end().to_owned(),
+                });
             }
-            if let Some(record) = bytes.get(V3_RECORD_OFFSET..V3_PACKET_BYTES) {
-                let actual = records.len().saturating_add(record.len());
-                if actual > MAX_FRAME_BUFFER_BYTES {
-                    buffer.drain(..cursor.min(buffer.len()));
-                    return Err(FrameError::PayloadOversized {
-                        actual,
-                        limit: MAX_FRAME_BUFFER_BYTES,
-                    });
-                }
-                records.extend_from_slice(record);
-            }
-            cursor = cursor.saturating_add(V3_PACKET_BYTES);
+            cursor = cursor.saturating_add(line.len());
         } else {
             // SeedLink 4 packet
             let Some(length_bytes) = bytes
@@ -181,6 +173,18 @@ pub fn drain_records(buffer: &mut Vec<u8>) -> Result<Vec<u8>, FrameError> {
 mod tests {
     use super::{FrameError, MAX_FRAME_BUFFER_BYTES, drain_records, v4_selectors};
 
+    /// A miniSEED 2 data packet of the station `STA`.
+    fn packet(payload: &[u8]) -> Vec<u8> {
+        let payload_len = u32::try_from(payload.len()).unwrap_or(u32::MAX);
+        let mut packet = b"SE2D".to_vec();
+        packet.extend_from_slice(&payload_len.to_le_bytes());
+        packet.extend_from_slice(&[0; 8]);
+        packet.push(3);
+        packet.extend_from_slice(b"STA");
+        packet.extend_from_slice(payload);
+        packet
+    }
+
     #[test]
     fn normalizes_classic_selectors() {
         assert_eq!(v4_selectors("BH?, HHZ.D"), "*_B_H_?.2D *_H_H_Z.2D");
@@ -188,33 +192,58 @@ mod tests {
     }
 
     #[test]
-    fn retains_a_v3_packet_split_across_messages() {
-        let mut packet = b"SL000001".to_vec();
-        packet.extend(std::iter::repeat_n(7, 512));
-        let tail = packet.split_off(100);
-        let mut buffer = packet;
+    fn a_classic_selector_keeps_its_location_code() {
+        assert_eq!(
+            v4_selectors("00BHZ 10BH?.D ??HHZ"),
+            "00_B_H_Z.2D 10_B_H_?.2D ??_H_H_Z.2D"
+        );
+        assert_eq!(v4_selectors("--BHZ"), "_B_H_Z.2D", "a blank location");
+        assert_eq!(
+            v4_selectors("é"),
+            "*_é_*_*.2D",
+            "a typo is no reason to panic"
+        );
+    }
 
-        assert!(drain_records(&mut buffer).is_ok_and(|records| records.is_empty()));
-        assert_eq!(buffer.len(), 100);
+    /// The replies of a server that accepts the handshake, in front of its first packet.
+    #[test]
+    fn handshake_replies_are_no_records() {
+        let mut stream = b"SeedLink v4.0 (RingServer/4.5.6) :: SLPROTO:4.0 SLPROTO:3.1\r\n\
+            SED Example Ring Server\r\nOK\r\nOK\r\nOK\r\nOK\r\n"
+            .to_vec();
+        stream.extend_from_slice(&packet(&[b'\n'; 512]));
 
-        buffer.extend_from_slice(&tail);
-        assert_eq!(drain_records(&mut buffer), Ok(vec![7; 512]));
-        assert_eq!(buffer, Vec::<u8>::new());
+        // However the bytes are split into messages, only the packet's payload comes out.
+        for split in 0..stream.len() {
+            let (first, second) = stream.split_at(split);
+            let mut buffer = first.to_vec();
+            let mut records = drain_records(&mut buffer).unwrap_or_default();
+            buffer.extend_from_slice(second);
+            records.extend(drain_records(&mut buffer).unwrap_or_default());
+            assert_eq!(records, vec![b'\n'; 512], "split at {split}");
+            assert_eq!(buffer, Vec::<u8>::new(), "split at {split}");
+        }
+    }
+
+    #[test]
+    fn a_refused_command_reports_the_reply_of_the_server() {
+        let mut buffer = b"SeedLink v4.0\r\nExample\r\nOK\r\nERROR ARGUM".to_vec();
+        assert_eq!(drain_records(&mut buffer), Ok(Vec::new()));
+
+        buffer.extend_from_slice(b"ENTS no such station\r\nOK\r\n");
+        assert_eq!(
+            drain_records(&mut buffer),
+            Err(FrameError::Refused {
+                reply: "ERROR ARGUMENTS no such station".to_owned()
+            })
+        );
     }
 
     #[test]
     fn retains_a_v4_packet_split_across_messages() {
         let payload = [1, 2, 3, 4];
-        let station = b"STA";
-        let mut packet = b"SE2D".to_vec();
-        packet.extend_from_slice(&4_u32.to_le_bytes());
-        packet.extend_from_slice(&[0; 8]);
-        packet.push(3_u8);
-        packet.extend_from_slice(station);
-        packet.extend_from_slice(&payload);
-        let split = packet.len() - 2;
-        let tail = packet.split_off(split);
-        let mut buffer = packet;
+        let mut buffer = packet(&payload);
+        let tail = buffer.split_off(buffer.len() - 2);
 
         assert!(drain_records(&mut buffer).is_ok_and(|records| records.is_empty()));
         buffer.extend_from_slice(&tail);
@@ -238,12 +267,7 @@ mod tests {
 
     #[test]
     fn rejects_aggregate_complete_records_beyond_the_ingest_bound() {
-        let packet_count = MAX_FRAME_BUFFER_BYTES / 512 + 1;
-        let mut buffer = Vec::with_capacity(packet_count * 520);
-        for sequence in 0..packet_count {
-            buffer.extend_from_slice(format!("SL{sequence:06X}").as_bytes());
-            buffer.extend(std::iter::repeat_n(7, 512));
-        }
+        let mut buffer = packet(&[7; 512]).repeat(MAX_FRAME_BUFFER_BYTES / 512 + 1);
 
         assert!(matches!(
             drain_records(&mut buffer),

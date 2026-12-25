@@ -9,7 +9,7 @@ use super::*;
 pub(super) fn note_runtime_lost(state: &mut Inner, epoch: RuntimeEpoch) {
     // A view in flight is wanted again once the replacement is up.
     if let Some(in_flight) = state.view_requests.in_flight.take() {
-        state.view_requests.desired_params = Some(in_flight.params);
+        state.view_requests.desired_params = in_flight.params;
     }
     state.view_requests.python_session_generation = 0;
     state.examples_job = None;
