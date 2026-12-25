@@ -17,9 +17,7 @@ impl Bridge {
             Vec::new(),
             async move {
                 let result = client().fetch_stations(params).await?;
-                let mut state = inner.borrow_mut();
-                state.install_snuffling_result(result);
-                state.invalidate_view_request();
+                inner.borrow_mut().install_station_metadata(result);
                 Ok(())
             },
         )
@@ -37,9 +35,7 @@ impl Bridge {
             Vec::new(),
             async move {
                 let result = client().fetch_responses(params).await?;
-                let mut state = inner.borrow_mut();
-                state.install_snuffling_result(result);
-                state.invalidate_view_request();
+                inner.borrow_mut().install_station_metadata(result);
                 Ok(())
             },
         )
@@ -133,7 +129,7 @@ impl Bridge {
                     .await?;
                 let mut state = inner.borrow_mut();
                 state.diagnostic = None;
-                state.install_snuffling_result(result);
+                state.install_station_metadata(result);
                 Ok(())
             },
         )
@@ -163,7 +159,7 @@ impl Bridge {
                     .await?;
                 let mut state = inner.borrow_mut();
                 state.diagnostic = None;
-                state.install_snuffling_result(result);
+                state.install_station_metadata(result);
                 Ok(())
             },
         )

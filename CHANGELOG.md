@@ -36,6 +36,11 @@
   `.seed`. A file still loads as what its content is, whatever its name.
 - A dataset bundle that replaces the session stops the watch on the files it replaced, also when
   it was dropped or picked in a browser without the File System Access API.
+- Reload and Watch Files read only files that loaded. After opening a directory, they used to read
+  every other file in it, such as a README, again and again. A file that failed to load is named once
+  and stays named while Watch Files reads others. Open it again to retry it.
+- Loading a StationXML or station file from disk updates the traces, their order and their labels at
+  once, as fetching the same data from a data center does.
 - A screen reader names the STA/LTA detector's variant options "centered" and "right", in a group
   named "Variant", instead of calling both of them "Variant".
 - Keyboard shortcuts such as Ctrl+A work on non-Latin keyboard layouts while an accessibility

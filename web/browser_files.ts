@@ -29,9 +29,11 @@ const FILE_PAGE_MAX_FILES = 64;
 
 // Re-readable handles for files opened via the File System Access API, keyed by a
 // stable source id, so "reload modified files" can re-read them from disk.
-// `mtime` is the last-modified time Rust acknowledged loading; 0 until then.
+// `mtime` is the last-modified time Rust acknowledged loading.
+// Until then it is null and the file is not reloaded, because Python holds no traces of it
+// that a reload could replace.
 type SourceKind = "waveform" | "bundle";
-type OpenSource = { handle: FileSystemFileHandle; mtime: number; kind: SourceKind };
+type OpenSource = { handle: FileSystemFileHandle; mtime: number | null; kind: SourceKind };
 const openSources = new Map<string, OpenSource>();
 let nextSourceNumber = 0;
 
@@ -190,7 +192,7 @@ async function readNextFileLoadPage(loadId: string): Promise<Uint8Array> {
       if (source.case === "handle" && source.previousMtime == null) {
         openSources.set(source.sourceId, {
           handle: source.handle,
-          mtime: 0,
+          mtime: null,
           kind: isBundle ? "bundle" : "waveform",
         });
       }
@@ -322,6 +324,7 @@ export async function reloadFiles() {
   }
   async function* reloadSources(): AsyncGenerator<BrowserFileSource> {
     for (const [sourceId, source] of Array.from(openSources)) {
+      if (source.mtime == null) continue;
       yield {
         case: "handle",
         sourceId,

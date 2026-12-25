@@ -5,6 +5,8 @@
 //! A load is one ledger flow whose children are the per-file `LoadBytes` or
 //! `LoadBundle` calls, so a cancel stops it between files.
 
+use std::collections::HashSet;
+
 use super::*;
 
 /// How a loaded file relates to what the pile already holds.
@@ -48,6 +50,8 @@ struct FileLoadProgress {
     committed: u32,
     /// Files attempted, whether or not they changed anything.
     processed: u32,
+    /// Sources Python accepted, whether or not they changed anything.
+    loaded: HashSet<String>,
     failures: Vec<ReloadSourceError>,
 }
 
@@ -214,9 +218,17 @@ async fn load_file_page(
         match load_browser_file(inner, &mut file, mode, fence).await {
             Ok(BrowserFileOutcome::Installed) => {
                 progress.committed = progress.committed.saturating_add(1);
+                progress.loaded.insert(file.source_id.clone());
                 acknowledge_source(&file);
             }
-            Ok(BrowserFileOutcome::Duplicate) => {}
+            Ok(BrowserFileOutcome::Duplicate) => {
+                progress.loaded.insert(file.source_id.clone());
+                // A file rewritten with the same content is up to date.
+                // One opened a second time is not loaded, so there is nothing to reload.
+                if mode == SourceLoadMode::Replace {
+                    acknowledge_source(&file);
+                }
+            }
             Err(CallError::Cancelled { .. }) => {
                 return FilePageOutcome::Cancelled { remaining };
             }
@@ -266,26 +278,17 @@ fn cancel_browser_file_load(load_id: &str) {
     }
 }
 
-/// Failures that survive to a terminal outcome surface as one typed per-source
-/// diagnostic, so a pyrocko rejection keeps its traceback.
-fn set_reload_diagnostic(inner: &Rc<RefCell<Inner>>, failures: &mut Vec<ReloadSourceError>) {
-    if !failures.is_empty() {
-        let error = BridgeError::from(ReloadError {
-            failures: std::mem::take(failures),
-        });
-        inner.borrow_mut().diagnostic = Some(error);
-    }
-}
-
 /// Ends a cancelled load: `Stopped` when some files landed, `Cancelled` otherwise.
 fn stop_file_load(
     inner: &Rc<RefCell<Inner>>,
-    progress: &mut FileLoadProgress,
+    progress: FileLoadProgress,
     skipped: u32,
     load_id: &str,
 ) -> Result<Outcome, BridgeError> {
     cancel_browser_file_load(load_id);
-    set_reload_diagnostic(inner, &mut progress.failures);
+    inner
+        .borrow_mut()
+        .report_file_load(&progress.loaded, progress.failures);
     if progress.committed == 0 {
         Err(BridgeError::Call(CallError::Cancelled {
             method: "browser file load",
@@ -315,6 +318,11 @@ async fn run_file_load(
         return Ok(Outcome::Succeeded);
     }
 
+    // Opening files is a new request, which the failures of an earlier one do not concern
+    if mode == SourceLoadMode::Append {
+        inner.borrow_mut().clear_file_load_diagnostic();
+    }
+
     // Load page by page
     let mut progress = FileLoadProgress::default();
     loop {
@@ -322,19 +330,21 @@ async fn run_file_load(
             FilePageOutcome::More => {}
             FilePageOutcome::Complete => break,
             FilePageOutcome::Cancelled { remaining } => {
-                return stop_file_load(&inner, &mut progress, remaining, &load_id);
+                return stop_file_load(&inner, progress, remaining, &load_id);
             }
             FilePageOutcome::Aborted(error) => {
                 cancel_browser_file_load(&load_id);
                 // The failure list already carries the abort plus everything
                 // accumulated before it; the flow's terminal outcome carries
                 // the systemic error itself.
-                set_reload_diagnostic(&inner, &mut progress.failures);
+                inner
+                    .borrow_mut()
+                    .report_file_load(&progress.loaded, progress.failures);
                 return Err(BridgeError::Call(error));
             }
         }
         if flow_must_stop(&inner, flow) {
-            return stop_file_load(&inner, &mut progress, 1, &load_id);
+            return stop_file_load(&inner, progress, 1, &load_id);
         }
         let page_request = pb::BrowserFileLoadPageRequest {
             load_id: load_id.clone(),
@@ -364,12 +374,14 @@ async fn run_file_load(
     if flow_must_stop(&inner, flow) {
         // Cancellation arrived after the final commit; nothing was skipped,
         // but per-file failures accumulated on the way must still surface.
-        set_reload_diagnostic(&inner, &mut progress.failures);
+        inner
+            .borrow_mut()
+            .report_file_load(&progress.loaded, progress.failures);
         return Ok(Outcome::TooLate);
     }
     inner
         .borrow_mut()
-        .finish_file_load(progress.failures, progress.committed)
+        .finish_file_load(&progress.loaded, progress.failures, progress.committed)
 }
 
 impl Bridge {
