@@ -59,6 +59,18 @@
 # where the divergence touches every channel.
 
 [[manual]]
+key = "filters-as-second-order-sections"
+title = "Low-, high- and band-pass run as second-order sections, not in direct form"
+enforce = "`test_a_low_pass_far_below_the_sampling_rate_stays_accurate` in tests/parity/test_adaptive_visible_length.py; every tier-1 filter scenario still compares the samples"
+why = """
+Snuffler calls pyrocko's Butterworth filters in their default direct form, whose
+rounding errors grow without bound when a corner lies far below the sampling rate:
+a 1000-count sine under a 500 s low-pass on 100 Hz data comes out at 3000 counts,
+and a longer window at 10^6. The second-order sections pyrocko offers beside it are
+the same filter and stay exact, so ordinary corners give Qt's samples.
+"""
+
+[[manual]]
 key = "vertical-leg-follows-qt"
 title = "The 3D vertical leg is snuffler's, which is not the honest one"
 enforce = "`qt_oracle.assert_upstream_geometry`, run before every tier-1 scenario: it computes `set_event_relative_data` on a station with both an elevation and a borehole depth and fails if upstream stops forming the vertical leg as `event.depth - station.depth`"
@@ -438,6 +450,18 @@ Signed off: Qt reverses by appending `_r` to the colormap *name*
 keeps an orthogonal flag and inverts the normalized value. Same image either way,
 and Qt's version has a bug worth not copying: it strips with `cmap.rstrip('_r')`,
 which turns `copper_r` into `coppe`.
+"""
+
+[[manual]]
+key = "waterfall-undefined-samples"
+title = "One NaN blanks the whole Qt waterfall, and only its own pixels here"
+enforce = "`test_undefined_waterfall_samples_are_transparent` in tests/parity/test_view_span_order.py"
+why = """
+Snuffler takes the waterfall's color range over every trace, so a single NaN, as the
+SeisBench picker's annotation traces carry at both ends, turns every row transparent.
+Here an undefined sample is a transparent pixel and does not count towards the mean or the
+scale.
+A filter can still leave the rest of the segment undefined, as it does in Snuffler.
 """
 
 [[manual]]
@@ -1127,7 +1151,8 @@ fetch policy. This port has a cheaper way out of the same trade, because its
 canvas already tells the bridge how many bins it can draw (`bins_per_trace`): fetch every
 channel, and decimate what comes back to the min and max of each bin. The peak
 inside a bin survives, so the drawn trace is the one the raw samples would have
-drawn. On `tohoku`, Adaptive and Short differ by ~1 % of pixels on the channels
+drawn. For the same reason 'Allow downsampling' acts only under Qt's four budgets:
+thinning a channel before its low-pass would take the band away in a wide window. On `tohoku`, Adaptive and Short differ by ~1 % of pixels on the channels
 both fetch, and Adaptive additionally draws the three Short leaves blank.
 
 So this frontend adds a fifth entry, Adaptive, and boots into it. Qt's four are
