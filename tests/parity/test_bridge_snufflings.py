@@ -15,9 +15,11 @@ from __future__ import annotations
 import harness  # isort: skip # noqa: F401
 
 import asyncio
+import gc
 import io
 import sys
 import types
+import weakref
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
@@ -30,6 +32,7 @@ from snuffler_bridge import (
     bundles,
     commands,
     events,
+    fdsn,
     figures,
     gf_stores,
     maps,
@@ -42,7 +45,6 @@ from snuffler_bridge import (
     service,
     snuffling_scope,
     snufflings,
-    staging,
     state,
     stations,
     waveforms,
@@ -136,8 +138,7 @@ def test_initial_file_source_uses_append_rules_before_registering(
     state.pile_is_example = True
     duplicate_other = make_trace("YY", "OTHER", "BHZ", 0.0, 100, 4.0)
     loads = iter([[real], [reloaded], [other], [duplicate_other], [final]])
-    monkeypatch.setattr(staging, "stage_bytes", lambda name, content: name)
-    monkeypatch.setattr(waveforms, "load_path_traces", lambda path, file_format: next(loads))
+    monkeypatch.setattr(waveforms, "read_traces", lambda *_file: next(loads))
     servicer = service.BridgeServicer()
 
     initial = data_pb2.LoadBytesRequest(
@@ -240,8 +241,7 @@ def test_suppressed_source_is_promoted_when_the_digest_owner_leaves(
     a_y = make_trace("AA", "SOURCE", "BHZ", 0.0, 100, 2.0)
     b_z = make_trace("BB", "OWNER", "BHZ", 0.0, 100, 3.0)
     loads = iter([[a_x], [b_y], [a_y], [b_z]])
-    monkeypatch.setattr(staging, "stage_bytes", lambda name, content: name)
-    monkeypatch.setattr(waveforms, "load_path_traces", lambda path, file_format: next(loads))
+    monkeypatch.setattr(waveforms, "read_traces", lambda *_file: next(loads))
     servicer = service.BridgeServicer()
 
     def request(source_id: str, content: bytes, replace: bool = False):
@@ -296,14 +296,12 @@ def test_failed_bundle_load_restores_the_entire_previous_dataset(
                 bundle.writestr(name, payload)
         return out.getvalue()
 
-    monkeypatch.setattr(staging, "stage_bytes", lambda name, content: name)
-
-    def load_path(path: str, file_format: str) -> List[ptrace.Trace]:
-        if "invalid" in path:
+    def read_traces(name: str, content: bytes, file_format: str) -> List[ptrace.Trace]:
+        if "invalid" in name:
             raise ValueError("invalid waveform")
         return [new]
 
-    monkeypatch.setattr(waveforms, "load_path_traces", load_path)
+    monkeypatch.setattr(waveforms, "read_traces", read_traces)
 
     with pytest.raises(ValueError, match="invalid waveform"):
         bundles.load_bundle(
@@ -336,6 +334,12 @@ def test_failed_bundle_load_restores_the_entire_previous_dataset(
 MSEED_RECORD_LENGTH = 512
 
 
+def mseed_bytes(tmp_path: Path, traces: List[ptrace.Trace]) -> bytes:
+    path = tmp_path / "traces.mseed"
+    pio.save(traces, str(path), format="mseed", record_length=MSEED_RECORD_LENGTH)
+    return path.read_bytes()
+
+
 def blank_sequence_numbers(path: Path) -> None:
     """Blank every record's sequence number, as some MiniSEED writers leave it."""
     data = bytearray(path.read_bytes())
@@ -349,7 +353,7 @@ def test_a_file_loads_as_its_content_whatever_its_name(tmp_path: Path) -> None:
     path = tmp_path / "misnamed.mseed"
     pio.save([trace], str(path), format="sac")
 
-    loaded = waveforms.load_path_traces(str(path), "detect")
+    loaded = waveforms.read_traces(path.name, path.read_bytes(), "detect")
 
     assert [loaded_trace.nslc_id for loaded_trace in loaded] == [trace.nslc_id]
 
@@ -359,27 +363,159 @@ def test_a_blank_sequence_number_loads_when_the_name_says_mseed(tmp_path: Path) 
     named = tmp_path / "blank.mseed"
     pio.save([trace], str(named), format="mseed", record_length=MSEED_RECORD_LENGTH)
     blank_sequence_numbers(named)
-    unnamed = tmp_path / "blank.bin"
-    unnamed.write_bytes(named.read_bytes())
+    content = named.read_bytes()
 
-    loaded = waveforms.load_path_traces(str(named), "detect")
+    loaded = waveforms.read_traces("blank.mseed", content, "detect")
 
     assert [loaded_trace.nslc_id for loaded_trace in loaded] == [trace.nslc_id]
     with pytest.raises(pio.FileLoadError):
-        waveforms.load_path_traces(str(unnamed), "detect")
+        waveforms.read_traces("blank.bin", content, "detect")
 
 
 def test_valid_live_reset_retires_the_boot_example_flag(tmp_path: Path) -> None:
     state.traces[:] = [make_trace("BOOT", "DEMO", "BHZ", 0.0, 100, 1.0)]
     state.pile_is_example = True
     live = make_trace("LV", "STRM", "BHZ", 0.0, 100, 1.0)
-    path = tmp_path / "live.mseed"
-    pio.save([live], str(path), format="mseed")
 
-    waveforms.append_live_scene("live", path.read_bytes(), reset=True)
+    waveforms.append_live_scene(mseed_bytes(tmp_path, [live]), reset=True)
 
     assert [trace.nslc_id for trace in state.traces] == [live.nslc_id]
     assert not state.pile_is_example
+
+
+def test_data_loaded_during_a_stream_stays_beside_it(tmp_path: Path) -> None:
+    start, second = 1_700_000_000.0, 100
+    servicer = service.BridgeServicer()
+
+    def packet(index: int) -> None:
+        """Ingest the stream's next ten seconds, keeping the last thirty."""
+        samples = make_trace("LV", "STA", "BHZ", start + 10.0 * index, 10 * second, 1.0)
+        waveforms.append_live_scene(
+            mseed_bytes(tmp_path, [samples]),
+            start_time=start,
+            reset=index == 0,
+            retain_seconds=30.0,
+        )
+
+    def spans() -> Dict[str, List[Tuple[float, float]]]:
+        found: Dict[str, List[Tuple[float, float]]] = {}
+        for trace in sorted(state.traces, key=lambda trace: trace.tmin):
+            relative = (round(trace.tmin - start, 2), round(trace.tmax - start, 2))
+            found.setdefault(trace.station, []).append(relative)
+        return found
+
+    packet(0)
+    # Yesterday's record, and what the station sent in the hour before the stream started.
+    yesterday = make_trace("XX", "FILE", "BHZ", start - 86400.0, second, 1.0)
+    request = data_pb2.LoadBytesRequest(
+        name="yesterday.mseed", content=mseed_bytes(tmp_path, [yesterday]), append=True
+    )
+    assert servicer.load_bytes(request, None).loaded
+    waveforms.append_downloaded_scene(
+        mseed_bytes(tmp_path, [make_trace("LV", "STA", "BHZ", start - 3600.0, second, 1.0)])
+    )
+    for index in range(1, 5):
+        packet(index)
+
+    # The stream is one trace, trimmed to the last thirty seconds, and the rest is untouched.
+    assert spans() == {
+        "FILE": [(-86400.0, -86399.01)],
+        "STA": [(-3600.0, -3599.01), (19.99, 49.99)],
+    }
+
+
+# The header of a MiniSEED record that carries no samples and a sampling rate of zero, as data
+# centers send them for state-of-health channels.
+def empty_record(tmp_path: Path) -> bytes:
+    record = bytearray(mseed_bytes(tmp_path, [make_trace("XX", "AAA", "ACE", 0.0, 10, 1.0)]))
+    # Number of samples, sample rate factor and multiplier of the fixed header
+    record[30:36] = bytes(6)
+    return bytes(record)
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_an_empty_record_does_not_enter_the_pile(tmp_path: Path, live: bool) -> None:
+    recorded = make_trace("XX", "AAA", "BHZ", 1000.0, 6000, 1.0)
+    content = mseed_bytes(tmp_path, [recorded]) + empty_record(tmp_path)
+
+    if live:
+        waveforms.append_live_scene(content, reset=True)
+    else:
+        waveforms.append_downloaded_scene(content)
+
+    assert [trace.nslc_id for trace in state.traces] == [recorded.nslc_id]
+    assert not state.pile().is_empty()
+
+
+def test_a_download_without_data_is_an_error_that_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    load_traces([make_trace("XX", "KEEP", "BHZ", 0.0, 100, 1.0)])
+    before = trace_payloads()
+
+    class Response:
+        status = 204
+        ok = True
+
+        async def bytes(self) -> bytes:
+            return b""
+
+    async def answer(url: str) -> Response:
+        return Response()
+
+    monkeypatch.setattr(fdsn, "fetch", answer)
+    reply = asyncio.run(service.call("/snuffler_web_proto.BridgeService/DownloadWaveforms"))
+    result = bridge_pb2.BridgeResult.FromString(reply["result"])
+
+    # Rust installs a scene only from a success, so the markers stay as well.
+    assert result.WhichOneof("result") == "error"
+    assert result.error.message == "The data center has no waveforms for this selection."
+    assert trace_payloads() == before
+
+
+def test_no_copy_of_a_file_outlives_its_reading(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    content = mseed_bytes(tmp_path, [make_trace("XX", "STA", "BHZ", 0.0, 100, 1.0)])
+    staged: List[Path] = []
+    load = pio.load
+
+    def recording_load(path: str, *args: Any, **kwargs: Any) -> List[ptrace.Trace]:
+        staged.append(Path(path))
+        assert staged[-1].exists()
+        return load(path, *args, **kwargs)
+
+    monkeypatch.setattr(pio, "load", recording_load)
+
+    assert waveforms.read_traces("day.mseed", content, "detect")
+    with pytest.raises(pio.FileLoadError):
+        waveforms.read_traces("broken.mseed", b"no waveforms", "detect")
+
+    assert len(staged) == 2
+    assert not any(path.exists() for path in staged)
+
+
+def test_a_reread_file_frees_its_old_samples(tmp_path: Path) -> None:
+    def read(samples: int, replace: bool) -> None:
+        waveforms.load_file(
+            data_pb2.LoadBytesRequest(
+                name="day.mseed",
+                content=mseed_bytes(tmp_path, [make_trace("XX", "STA", "BHZ", 0.0, samples, 1.0)]),
+                format="detect",
+                append=True,
+                source_id="src0",
+                replace_source=replace,
+            )
+        )
+        # Every view reads the traces through the pile.
+        assert not state.pile().is_empty()
+
+    read(100, replace=False)
+    old = weakref.ref(state.traces[0])
+    read(200, replace=True)
+    gc.collect()
+
+    assert old() is None
 
 
 def test_missing_response_without_stationxml_emits_a_notice() -> None:
@@ -851,6 +987,23 @@ def test_workspace_clone_preserves_event_identity_across_the_event_maps() -> Non
     assert clone.derived_events["seismosizer"]["h1"] is clone.event_registry["h1"]
     assert clone.active_moment_tensor is clone.event_registry["h1"].moment_tensor
     assert clone.event_registry["h1"] is not event
+
+
+def test_a_transaction_shares_the_samples_it_does_not_replace() -> None:
+    load_traces([make_trace("XX", "AAA", "BHZ", 0.0, 512, 1.0)])
+    snapshot = state.session_store.snapshot()
+    committed = snapshot.state.traces[0]
+    before = trace_payloads()
+
+    state.session_store.begin_transaction(snapshot)
+    assert state.traces[0] is not committed
+    assert np.shares_memory(state.traces[0].ydata, committed.ydata)
+
+    # A job may still replace the samples of its own trace, or cut it, and roll back.
+    state.traces[0].chop(1.0, 2.0)
+    state.traces[0].set_ydata(state.traces[0].get_ydata() * 2.0)
+    state.session_store.rollback(snapshot)
+    assert trace_payloads() == before
 
 
 def test_event_projection_is_bounded_and_retains_the_active_event() -> None:

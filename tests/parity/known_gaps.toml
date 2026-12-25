@@ -1065,9 +1065,9 @@ Signed off:
     everything. wasm32 has a single bounded heap, so an unbounded live buffer is a
     real hazard; the bound is the user's number.
   * Starting a stream replaces the pile, where Qt mixes stream data into whatever
-    is loaded. The retention trim runs over the whole pile, so mixed with loaded
-    files it would either chop the user's files or exempt them and unbound the
-    buffer. Stopping the stream keeps the received samples for saving.
+    is loaded. Data loaded while it runs stays beside it, because the retention
+    trim only touches what the stream delivered. Stopping the stream keeps the
+    received samples for saving.
   * Qt's continuous write-to-disk has no browser equivalent: silent writes to an
     arbitrary path are what the sandbox exists to prevent.
 """

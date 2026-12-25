@@ -82,7 +82,7 @@ def reset() -> None:
 
 def load(files: CorpusFiles, extras: List[str]) -> None:
     reset()
-    waveforms.load_path_scene(str(files.waveforms), "detect")
+    waveforms.load_scene(files.waveforms.name, files.waveforms.read_bytes(), "detect")
     # In the order the scenario lists them, exactly as a user would load them.
     for extra in extras:
         if extra == "stations" and files.stations is not None:
