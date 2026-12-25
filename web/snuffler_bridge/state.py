@@ -113,7 +113,7 @@ cached_plate_boundaries: Optional[List[data_pb2.PlateBoundary]] = None
 # The ONNX Runtime session itself is cached in the JS worker, where WebGPU
 # lives; Python caches only the manifest lookup and URL resolution.
 seisbench_model_urls: Dict[str, str] = {}
-# Numbers the files staged into the Pyodide FS, so no two stagings collide.
+# Numbers the staging directories of store downloads, so no two attempts collide.
 stage_counter = 0
 
 # Bumped on every change to the traces; caches built from them key on it.
@@ -259,6 +259,11 @@ def pile() -> Any:
         p = ppile.Pile()
         if traces:
             p.add_file(ppile.MemTracesFile(None, list(traces)))
+            # Each trace now refers to the pile's file and the file to the trace.
+            # Python never frees that cycle, because pyrocko's sorted trace lists hide it from
+            # the garbage collector, and a trace in memory needs no file to load from.
+            for trace in traces:
+                trace.file = None
         cached_pile = p
         cached_pile_generation = data_generation
     return cached_pile
@@ -648,7 +653,11 @@ def install_dataset_state(dataset: DatasetState) -> None:
 
 
 def clone_dataset_state(dataset: DatasetState) -> DatasetState:
-    """A deep copy a job can mutate without touching the committed snapshot."""
+    """A copy a job can mutate without touching the committed snapshot.
+
+    The trace objects are copied and their sample arrays shared, so a job replaces a
+    trace's samples and never writes into them.
+    """
     trace_copies: Dict[int, ptrace.Trace] = {}
     # One memo across every event-carrying field: replace_derived_events retires
     # registry entries by object identity, and active_moment_tensor aliases the
@@ -658,7 +667,7 @@ def clone_dataset_state(dataset: DatasetState) -> DatasetState:
     def clone_trace(trace: ptrace.Trace) -> ptrace.Trace:
         cloned = trace_copies.get(id(trace))
         if cloned is None:
-            cloned = trace.copy(data=True)
+            cloned = trace.copy(data=False)
             trace_copies[id(trace)] = cloned
         return cloned
 
@@ -743,7 +752,7 @@ def _install_view_caches(caches: _ViewLaneCaches) -> None:
 class SessionStore:
     """The committed session state and the transaction a running job works on.
 
-    begin_transaction() pays the transaction's single deep clone; snapshot() and
+    begin_transaction() pays the transaction's single clone; snapshot() and
     capture_update() copy containers only, over objects the other side never
     mutates.
     A view that interleaves with a job sees the committed snapshot: enter_view

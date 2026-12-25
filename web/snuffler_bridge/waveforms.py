@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
+import tempfile
 from typing import Iterable, List, Optional
 
 import numpy as np
@@ -10,7 +12,11 @@ from pyrocko import io as pio
 from pyrocko import trace as ptrace
 from snuffler_web_proto import bridge_pb2, data_pb2, scene_pb2
 
-from . import events, snuffling_scope, staging, state
+from . import events, snuffling_scope, state
+
+# The source the traces of a live stream are filed under in `state.source_traces`, beside
+# the browser's own file handles ("src0", "src1", …).
+LIVE_SOURCE = "live"
 
 
 def _without_empty(traces: Iterable[ptrace.Trace]) -> List[ptrace.Trace]:
@@ -92,24 +98,37 @@ def _resolved_format(path: str, file_format: str) -> str:
         raise
 
 
-def load_path_traces(path: str, file_format: str) -> List[ptrace.Trace]:
-    """Load waveform traces already staged in Pyodide's filesystem."""
-    return _without_empty(pio.load(path, format=_resolved_format(path, file_format)))
+def read_traces(name: str, content: bytes, file_format: str) -> List[ptrace.Trace]:
+    """The traces in the bytes of a waveform file, a download or a live packet.
+
+    Every waveform the pile takes in is read here, so all of them follow the same rules.
+    pyrocko reads a path, so the bytes are a file in Pyodide's in-memory filesystem, but
+    only until it has read them.
+    """
+    safe = "".join(c if (c.isalnum() or c in "._-") else "_" for c in name)[-96:]
+    with tempfile.NamedTemporaryFile(suffix="-" + safe) as file:
+        file.write(content)
+        file.flush()
+        return _without_empty(pio.load(file.name, format=_resolved_format(file.name, file_format)))
 
 
-def load_path_scene(path: str, file_format: str) -> scene_pb2.SceneMeta:
-    """Replace the pile with a file already staged in Pyodide's FS."""
-    state.set_traces(load_path_traces(path, file_format))
+def load_scene(name: str, content: bytes, file_format: str) -> scene_pb2.SceneMeta:
+    """Replace the pile with the traces of one waveform file."""
+    state.set_traces(read_traces(name, content, file_format))
     return state.scene_meta()
 
 
-def append_downloaded_scene(path: str) -> scene_pb2.SceneMeta:
-    """Load staged FDSN MiniSEED bytes into the pile and return the scene.
+def append_downloaded_scene(content: bytes) -> scene_pb2.SceneMeta:
+    """Load FDSN MiniSEED bytes into the pile and return the scene.
 
     Appends: Qt's download snuffling adds the fetched traces to whatever is
     loaded (`Pile.add_file` via download.py:140), it never replaces the pile.
+    An answer without samples is an error, as it is there, so it leaves the
+    session alone and tells the user.
     """
-    traces = list(pio.load(path, format="mseed"))
+    traces = read_traces("fdsn.mseed", content, "mseed") if content else []
+    if not traces:
+        raise ValueError("The data center has no waveforms for this selection.")
     state.set_traces(traces, append=True)
     return state.scene_meta()
 
@@ -135,37 +154,35 @@ def _trim_live_traces(traces: List[ptrace.Trace], tmin: float) -> List[ptrace.Tr
 
 
 def append_live_scene(
-    source: str,
     raw: bytes,
     start_time: float = 0.0,
     reset: bool = False,
     retain_seconds: float = 0.0,
 ) -> scene_pb2.SceneMeta:
-    """Append live MiniSEED records and merge adjacent segments by NSLC/time."""
-    del source
+    """Append live MiniSEED records and merge adjacent segments by NSLC/time.
+
+    Trimming and merging touch only what the stream itself delivered, never data the
+    user loads beside it.
+    """
     if not raw:
         return state.scene_meta()
 
-    traces = list(pio.load(staging.stage_bytes("live.mseed", raw), format="mseed"))
+    traces = read_traces("live.mseed", raw, "mseed")
     if reset:
         # Parsing has succeeded, so replacement and insertion now belong to the
         # same dispatcher transaction.
         # A malformed batch zero leaves the old scene.
         state.set_traces([])
+        state.source_traces[LIVE_SOURCE] = []
     if start_time > 0.0:
         traces = _trim_live_traces(traces, start_time)
     if not traces:
         return state.scene_meta()
 
-    merged_input = list(state.traces) + traces
-    if retain_seconds > 0.0 and merged_input:
+    merged_input = state.source_traces[LIVE_SOURCE] + traces
+    if retain_seconds > 0.0:
         latest = max(trace.tmax for trace in merged_input)
-        retain_from = latest - retain_seconds
-        if start_time > 0.0:
-            retain_from = max(start_time, retain_from)
-        merged_input = _trim_live_traces(merged_input, retain_from)
-    elif start_time > 0.0:
-        merged_input = _trim_live_traces(merged_input, start_time)
+        merged_input = _trim_live_traces(merged_input, max(start_time, latest - retain_seconds))
 
     merged = sorted(
         merged_input,
@@ -177,8 +194,7 @@ def append_live_scene(
             trace.tmin,
         ),
     )
-    state.traces = ptrace.degapper(merged)
-    state.mark_traces_changed()
+    state.replace_source(LIVE_SOURCE, ptrace.degapper(merged))
     return state.scene_meta()
 
 
@@ -188,7 +204,6 @@ def load_file(request: data_pb2.LoadBytesRequest) -> data_pb2.LoadBytesResult:
     Duplicates are detected by content digest, since a browser file has no path.
     """
     content = bytes(request.content)
-    import hashlib
 
     def result(loaded: bool) -> data_pb2.LoadBytesResult:
         return data_pb2.LoadBytesResult(
@@ -207,13 +222,13 @@ def load_file(request: data_pb2.LoadBytesRequest) -> data_pb2.LoadBytesResult:
         if digest == previous_digest:
             return result(False)
         if digest in state.digest_owners:
-            traces = load_path_traces(staging.stage_bytes(request.name, content), request.format)
+            traces = read_traces(request.name, content, request.format)
             state.replace_source(request.source_id, [])
             state.source_digests[request.source_id] = digest
             state.suppressed_source_traces[request.source_id] = traces
             state.remove_digest_owner(previous_digest, request.source_id)
             return result(True)
-        traces = load_path_traces(staging.stage_bytes(request.name, content), request.format)
+        traces = read_traces(request.name, content, request.format)
         state.replace_source(request.source_id, traces)
         state.source_digests[request.source_id] = digest
         state.suppressed_source_traces.pop(request.source_id, None)
@@ -230,8 +245,7 @@ def load_file(request: data_pb2.LoadBytesRequest) -> data_pb2.LoadBytesResult:
         print("[py.load] %s already in pile, skipped" % (request.name or "file"))
         return result(False)
 
-    path = staging.stage_bytes(request.name, content)
-    traces = load_path_traces(path, request.format)
+    traces = read_traces(request.name, content, request.format)
     state.set_traces(traces, append=bool(request.append))
     if request.source_id:
         state.source_traces[request.source_id] = traces

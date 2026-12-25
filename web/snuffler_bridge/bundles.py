@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from pyrocko import trace as ptrace
 from snuffler_web_proto import data_pb2, snuffling_pb2
 
-from . import events, fetch, marker_budget, staging, state, stations, waveforms
+from . import events, fetch, marker_budget, state, stations, waveforms
 from .marker_budget import MarkerBudget
 
 # A bundle is one zip carrying a whole dataset: waveforms, station metadata and an
@@ -119,7 +119,7 @@ def load_bundle(raw: bytes, label: str, budget: MarkerBudget = None) -> data_pb2
 
     traces: List[ptrace.Trace] = []
     for name, payload in waveform_members:
-        traces.extend(waveforms.load_path_traces(staging.stage_bytes(name, payload), "detect"))
+        traces.extend(waveforms.read_traces(name, payload, "detect"))
     about = _about(manifest)
     title = str(manifest.get("title", "")).strip() or label
     manifest_state = manifest.get("state")

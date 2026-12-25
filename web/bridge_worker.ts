@@ -382,7 +382,6 @@ const BRIDGE_PACKAGE_MODULES = [
   "fetch",
   "station_places",
   "fdsn",
-  "staging",
   "pyrocko_modules",
   "processing",
   "cutout",

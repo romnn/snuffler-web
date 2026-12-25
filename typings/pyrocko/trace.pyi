@@ -18,6 +18,7 @@ class Trace:
     nslc_id: tuple[str, str, str, str]
     full_id: tuple[str, str, str, str, float]
     meta: Any
+    file: Any
 
     def __init__(
         self,

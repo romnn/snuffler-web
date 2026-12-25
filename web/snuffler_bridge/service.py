@@ -37,7 +37,6 @@ from . import (
     rms,
     seisbench,
     snufflings,
-    staging,
     state,
     station_places,
     stations,
@@ -79,7 +78,7 @@ class BridgeServicer:
     async def load_url(self, request: data_pb2.LoadUrlRequest, data: Any) -> scene_pb2.SceneMeta:
         name = request.url.rsplit("/", 1)[-1] or "data"
         raw = await fetch.fetch_bytes(fetch.asset_url(request.url))
-        return waveforms.load_path_scene(staging.stage_bytes(name, raw), request.format)
+        return waveforms.load_scene(name, raw, request.format)
 
     async def list_examples(self, request: bridge_pb2.Empty, data: Any) -> data_pb2.ExampleList:
         return await bundles.example_list()
@@ -198,15 +197,11 @@ class BridgeServicer:
     ) -> scene_pb2.SceneMeta:
         operation.report_progress(0, None, "Downloading waveforms")
         response = await fdsn.fetch(fdsn.dataselect_url(request))
-        if response.status == 204:
-            return scene_pb2.SceneMeta(tmin=0.0, tmax=1.0)
         if not response.ok:
             raise RuntimeError("dataselect: HTTP %s" % response.status)
         raw = bytes(await operation.await_external(response.bytes()))
-        if not raw:
-            return scene_pb2.SceneMeta(tmin=0.0, tmax=1.0)
         operation.report_progress(len(raw), len(raw), "Parsing waveforms")
-        return waveforms.append_downloaded_scene(staging.stage_bytes("fdsn.mseed", raw))
+        return waveforms.append_downloaded_scene(raw)
 
     def ingest_mini_seed(
         self, request: data_pb2.IngestMiniSeedRequest, data: Any
@@ -217,7 +212,6 @@ class BridgeServicer:
             raise ValueError("SeedLink reset must be batch zero")
         return data_pb2.IngestMiniSeedResult(
             scene=waveforms.append_live_scene(
-                request.source,
                 bytes(request.content),
                 request.start_time,
                 request.reset,
