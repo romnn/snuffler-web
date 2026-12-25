@@ -10,7 +10,10 @@ import {
 } from "../web/proto/snuffler_web_proto/bridge_pb.js";
 import { CommandRequestSchema } from "../web/proto/snuffler_web_proto/data_pb.js";
 import { FigureRequestSchema } from "../web/proto/snuffler_web_proto/figure_pb.js";
-import { BridgeMethod, type BridgeMethodId } from "../web/rpc.js";
+import {
+  BridgeMethod,
+  type BridgeMethodId,
+} from "../web/proto/snuffler_web_proto/bridge_methods.js";
 import {
   appUrl,
   BOOT_TIMEOUT_MS,

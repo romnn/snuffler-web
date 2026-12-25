@@ -25,7 +25,7 @@ import {
   createExecutionControl,
   requestCancellation,
 } from "./execution_control.js";
-import { BridgeMethod, type BridgeMethodId } from "./rpc.js";
+import { BridgeMethod, type BridgeMethodId } from "./proto/snuffler_web_proto/bridge_methods.js";
 import { WORKER_RELOAD_SNUFFLINGS } from "./worker_command.js";
 import {
   type WorkerEventMessage,

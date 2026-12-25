@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { WorkerEventSchema } from "../web/proto/snuffler_web_proto/bridge_pb.js";
-import { BridgeMethod, type BridgeMethodId } from "../web/rpc.js";
+import {
+  BridgeMethod,
+  type BridgeMethodId,
+} from "../web/proto/snuffler_web_proto/bridge_methods.js";
 import type { WorkerMessage, WorkerRequest } from "../web/worker_protocol.js";
 
 class Clock {

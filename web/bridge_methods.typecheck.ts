@@ -3,8 +3,7 @@
 // `task check:ts` (tsc) fails if any @ts-expect-error below stops erroring, that is
 // if the method-id type hole ever reopens.
 import { call } from "./bridge.js";
-import { BridgeMethod } from "./proto/snuffler_web_proto/bridge_methods.js";
-import { type BridgeMethodId } from "./rpc.js";
+import { BridgeMethod, type BridgeMethodId } from "./proto/snuffler_web_proto/bridge_methods.js";
 
 // The literal id and the const member satisfy the same union, so callers may use
 // whichever they prefer.
